@@ -83,7 +83,8 @@ class Harness:
             lm.step()
             line = [ext, 0, 0, 0, 0]
             if op and op[0] == "put":
-                assert lm.put(op[1], op[2])
+                accepted = lm.put(op[1], op[2])
+                assert accepted or lm._in_restart_clock(lm.sms[op[1]]), "put into a full FIFO"
                 line = [ext, 1, 0, 0x20 + 0x10 * op[1] + 9, op[2]]
             elif op and op[0] == "get":
                 self.reads.append(lm.get(op[1]))
@@ -98,6 +99,8 @@ class Harness:
                 from loom.regs import apply_shiftctrl
                 apply_shiftctrl(lm.sms[op[1]].cfg, op[2])
                 line = [ext, 1, 0, 0x20 + 0x10 * op[1] + 4, op[2]]
+            elif op:
+                raise ValueError(f"unknown host operation {op[0]!r}")
             self.lines.append(tuple(line))
             self.model_states.append(self.snapshot())
 

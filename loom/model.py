@@ -75,6 +75,7 @@ class SM:
     rx_prev: int = 1
     rx_ones: int = 0
     restart_pending: bool = False
+    restart_cycle: int = -10        # clock in which the last restart took effect (none yet)
     txf: deque = field(default_factory=deque)   # host -> engine
     rxf: deque = field(default_factory=deque)   # engine -> host
     stalls: int = 0
@@ -125,6 +126,7 @@ class Loom:
 
     def _do_restart(self, sm):
         sm.restart_pending = False
+        sm.restart_cycle = self.cycle
         sm.pc, sm.x, sm.y, sm.isr, sm.osr, sm.isr_cnt, sm.osr_cnt = sm.cfg.start_pc, 0, 0, 0, 0, 0, 32
         sm.crc, sm.crc_on, sm.delay, sm.div_cnt, sm.irq_wait = crc_start(sm.cfg), False, 0, 0, False
         sm.tx_line, sm.rx_prev, sm.tx_ones, sm.rx_ones = 1, 1, 0, 0
@@ -138,15 +140,21 @@ class Loom:
             self.pin_oe = (self.pin_oe & ~mask) | (dirs & mask)
         self.level = self._resolve()
 
+    def _in_restart_clock(self, sm):
+        # host FIFO accesses issued in the clock where a restart takes effect are lost (the clear wins)
+        return sm.restart_cycle == self.cycle - 1
+
     def put(self, n, word):
         sm = self.sms[n]
-        if len(sm.txf) >= isa.FIFO_DEPTH:
+        if len(sm.txf) >= isa.FIFO_DEPTH or self._in_restart_clock(sm):
             return False
         sm.txf.append(word & M32)
         return True
 
     def get(self, n):
         sm = self.sms[n]
+        if self._in_restart_clock(sm):
+            raise RuntimeError("RX FIFO read in the clock where a restart takes effect: data undefined")
         return sm.rxf.popleft() if sm.rxf else None
 
     # ---------------------------------------------------------------- pins

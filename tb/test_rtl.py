@@ -352,3 +352,33 @@ def test_crc_every_shift_width_rtl(tap, right, width):
     h.run(30, None)
     assert h.lm.sms[0].crc not in (0, 0xFFFF)
     h.compare()
+
+
+def test_host_write_in_restart_clock_is_dropped_rtl():
+    """A TX FIFO write landing in the clock where a restart takes effect is lost; one clock later it is kept."""
+    h = Harness()
+    p = assemble("pull\nirq wait 0")
+    h.load(p)
+    h.configure(0, p)
+    h.set_pins(0, 0)
+    ops = {5: ("ctrl", 0, 3), 6: ("put", 0, 0x1234), 7: ("put", 0, 0x5678)}
+    h.run(14, lambda j, lm: ops.get(j))
+    assert h.lm.sms[0].osr == 0x5678
+    h.compare()
+
+
+def test_rx_stuffing_counter_starts_at_zero_when_turned_on_rtl():
+    """RX side of the ones-counter rule: with stuffing off nothing is counted, so turning it on
+    mid-stream drops a bit only after six new ones."""
+    for turn_on in range(20, 60, 6):
+        h = Harness()
+        p = program("nrzi_rx")
+        h.load(p)
+        h.configure(0, p, in_base=17, autopush=True, push_thresh=32, nrzi_in=True, stuff_n=0)
+        from loom.regs import pack_cfg
+        sc = pack_cfg(h.lm.sms[0].cfg, 0)[2] | (6 << 26)
+
+        from loom.devices import LineSource            # one falling edge, then the line stays high
+        h.lm.devices.append(LineSource(17, 8, [0], start=4))
+        h.run(8 * 16 + turn_on, lambda j, lm: ("shiftctrl", 0, sc) if j == turn_on else None)
+        h.compare()

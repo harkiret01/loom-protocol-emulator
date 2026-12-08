@@ -8,37 +8,45 @@ import subprocess
 import sys
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
-SM = os.path.join(ROOT, "src", "loom_sm.v")
 MUTANTS = [  # (name, correct text, buggy text, tests that must catch it)
     ("counter overflow (formal)", "({1'b0, isr_cnt} + {1'b0, cnt} >= {1'b0, push_th})", "(isr_cnt + cnt >= push_th)", "full_isr"),
     ("CRC MSB-first 8-bit index", "b = lsb_first ? data[i] : data[k[2:0]];", "b = lsb_first ? data[i] : data[n[2:0] - 1 - i];", "every_shift or crc_8bit"),
     ("restart discards instruction", "issue = tick && (delay == 5'd0) && !restart;", "issue = tick && (delay == 5'd0);", "restart"),
     ("pin write base mod 24", "rm = {m, m} << ((base >= 5'd24) ? base - 5'd24 : base);", "rm = {m, m} << base;", "bases_wrap"),
     ("pin read base mod 24", "r = {lv, lv} >> ((base >= 5'd24) ? base - 5'd24 : base);", "r = {lv, lv} >> base;", "in_base_wraps"),
-    ("stuffing counter only when on", "n_tx_ones = (data[0] && stuff_n != 0) ? tx_ones + 1'b1 : 3'd0;", "n_tx_ones = data[0] ? tx_ones + 1'b1 : 3'd0;", "stuffing_counter"),
+    ("TX stuffing counter only when on", "n_tx_ones = (data[0] && stuff_n != 0) ? tx_ones + 1'b1 : 3'd0;", "n_tx_ones = data[0] ? tx_ones + 1'b1 : 3'd0;", "stuffing_counter"),
+    ("RX stuffing counter only when on", "n_rx_ones = (cb && stuff_n != 0) ? rx_ones + 1'b1 : 3'd0;", "n_rx_ones = cb ? rx_ones + 1'b1 : 3'd0;", "stuffing_counter"),
 ]
 
 
 def main():
-    good = open(SM).read()
-    backup = SM + ".mutation_backup"
-    shutil.copy(SM, backup)
+    """Works on a temporary copy of the tracked files; the repository is never modified."""
+    import tempfile
+    files = subprocess.run(["git", "ls-files"], cwd=ROOT, capture_output=True, text=True, check=True).stdout.split()
+    tmp = tempfile.mkdtemp(prefix="loom_mut_")
+    for f in files:
+        os.makedirs(os.path.join(tmp, os.path.dirname(f)), exist_ok=True)
+        shutil.copy2(os.path.join(ROOT, f), os.path.join(tmp, f))
+    sm = os.path.join(tmp, "src", "loom_sm.v")
+    good = open(sm).read()
     ok = True
     try:
         for name, right, wrong, k in MUTANTS:
             if right not in good:
-                print(f"SKIP  {name}: correct text not found (RTL changed; update this script)")
+                print(f"SKIP    {name}: correct text not found (RTL changed; update this script)")
                 ok = False
                 continue
-            open(SM, "w").write(good.replace(right, wrong, 1))
+            open(sm, "w").write(good.replace(right, wrong, 1))
             r = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "tb", "-k", k],
-                               cwd=ROOT, capture_output=True, text=True)
-            caught = r.returncode != 0
+                               cwd=tmp, capture_output=True, text=True)
+            out = r.stdout + r.stderr
+            # caught = the tests ran and failed on a mismatch, not on a build or collection error
+            caught = r.returncode == 1 and "CalledProcessError" not in out and "error" not in out.splitlines()[-1].lower()
             ok &= caught
-            print(f"{'CAUGHT' if caught else 'MISSED'}  {name}: {r.stdout.strip().splitlines()[-1]}")
+            print(f"{'CAUGHT' if caught else 'MISSED'}  {name}: {out.strip().splitlines()[-1]}")
+            open(sm, "w").write(good)
     finally:
-        shutil.copy(backup, SM)
-        os.remove(backup)
+        shutil.rmtree(tmp, ignore_errors=True)
     sys.exit(0 if ok else 1)
 
 

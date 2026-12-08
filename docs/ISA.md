@@ -97,7 +97,8 @@ Shared state: 8 IRQ flags, the pin output latches and the pin direction latches.
 
 **Restart** (CTRL bit 1):
 - clears the SM's registers and FIFOs, and loads start_pc and the CRC initial value;
-- an instruction issuing in that cycle is discarded, so it has no effect on pins or IRQs.
+- an instruction issuing in that cycle is discarded, so it has no effect on pins or IRQs;
+- host FIFO accesses to that SM in the same clock are lost: a write is dropped, and a read returns undefined data. Wait one clock after a restart before using its FIFOs (over SPI this is automatic).
 - After power-on reset, PC and CRC are 0 until the first restart.
 
 ## Host port
