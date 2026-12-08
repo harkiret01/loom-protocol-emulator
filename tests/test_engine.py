@@ -142,3 +142,31 @@ def test_assembler_errors_are_specific():
         assemble("frob x")
     with pytest.raises(AsmError, match="instruction memory holds 32"):
         assemble("nop\n" * 33)
+
+
+def test_autopush_and_push_stall_when_rx_fifo_full():
+    for src, cfg in [("loop:\nin x, 8\njmp loop", dict(autopush=True, push_thresh=8)),
+                     ("loop:\npush\njmp loop", {})]:
+        lm = Loom()
+        p = assemble(src)
+        lm.load(p)
+        lm.configure(0, p, **cfg)
+        lm.sms[0].enabled = True
+        lm.run(40)
+        assert len(lm.sms[0].rxf) == 4 and lm.sms[0].stalls > 10
+        lm.get(0)
+        lm.run(3)
+        assert len(lm.sms[0].rxf) == 4          # resumes as soon as there is room
+
+
+def test_irq_wait_handshake_between_state_machines():
+    lm = Loom()
+    a = assemble("irq wait 1\nset x, 7\nirq wait 0")       # SM0 raises 1 and waits until it is cleared
+    b = assemble("wait 1 irq 1 [3]\nset y, 9\nirq wait 0")  # SM1 waits for 1 (clearing it), then continues
+    lm.load(a, 0)
+    lm.load(b, 4)
+    lm.configure(0, a, 0)
+    lm.configure(1, b, 4)
+    lm.sms[0].enabled = lm.sms[1].enabled = True
+    lm.run(12)
+    assert lm.sms[0].x == 7 and lm.sms[1].y == 9

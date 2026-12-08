@@ -12,20 +12,11 @@ import tempfile
 
 from loom import isa
 from loom.model import Loom
+from loom.regs import pack_cfg
 
 ROOT = os.path.join(os.path.dirname(__file__), "..")
-RTL = ["rtl/loom_fifo.v", "rtl/loom_sm.v", "rtl/loom_core.v"]
+RTL = ["src/loom_fifo.v", "src/loom_sm.v", "src/loom_core.v"]
 FIELDS = ["pc", "x", "y", "isr", "isr_cnt", "osr", "osr_cnt", "crc", "delay", "tx", "rx"]
-
-
-def pack_cfg(c, start_pc):
-    pinctrl = c.out_base | c.out_count << 5 | c.set_base << 10 | c.set_count << 15 | c.in_base << 20 | c.sideset_base << 25
-    execctrl = (c.jmp_pin | c.wrap_target << 5 | c.wrap << 10 | c.sideset_bits << 15 | c.sideset_opt << 17
-                | c.sideset_pindirs << 18 | start_pc << 19)
-    shiftctrl = (c.out_shift_right | c.in_shift_right << 1 | c.autopull << 2 | c.autopush << 3
-                 | (c.pull_thresh & 63) << 4 | (c.push_thresh & 63) << 10 | c.crc_reflect << 16
-                 | (c.crc_tap == "in") << 17 | c.crc_width << 18)
-    return pinctrl, execctrl, shiftctrl
 
 
 class Harness:

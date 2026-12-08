@@ -29,5 +29,8 @@ LOOM_FUZZ=300 python3 -m pytest -q tb -k random     # more random-program seeds
 | Line coder (NRZI / Manchester / bit stuffing) | planned |
 | Verilog RTL (2 SMs) | matches the model cycle for cycle: UART TX/RX, SPI, I2C with clock stretching, CRC-32, 300 random-program runs |
 | Size (Yosys, generic gates) | about 21.5k cells, including about 1.9k flip-flops (after limiting the CRC to 8 bits per instruction and sharing one pin-write path; first version was 73k) |
-| Host port + Tiny Tapeout wrapper (`tt_um_…`), GDS flow on GitHub Actions | next |
+| Host SPI port + Tiny Tapeout top level (`tt_um_harkiret01_loom`) | chip-level cocotb tests through the pins pass: register readback, UART loopback between the two SMs, SPI against a target |
+| Gate script `scripts/check_all.py` | lint, model tests, RTL comparison, chip tests, size budget, functional coverage (75/75 bins) |
+| Review agents (`.claude/agents/`) | builder, independent reviewer, PPA watchdog, verification auditor, protocol author, submission checker; workflow in `CLAUDE.md` |
+| GDS flow on GitHub Actions | running |
 | USB low-speed / 10BASE-T demos | stretch |

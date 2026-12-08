@@ -78,6 +78,7 @@ class Loom:
         self.cycle = 0
         self.devices = []
         self.trace = []           # pin levels after each cycle
+        self.coverage = {}        # functional coverage bins hit (see loom/coverage.py)
         self.level = self._resolve()
 
     # ---------------------------------------------------------------- host side
@@ -202,6 +203,11 @@ class Loom:
                 if fb:
                     sm.crc ^= poly
             sm.crc &= mask
+
+    def _cover(self, op, arg, done, sm, c):
+        from .coverage import bins_for
+        for b in bins_for(op, arg, done, c):
+            self.coverage[b] = self.coverage.get(b, 0) + 1
 
     def _refill(self, sm):
         sm.osr = sm.txf.popleft()
@@ -377,6 +383,7 @@ class Loom:
                 sm.crc_on = bool(v & 1)        # bit 0 = accumulate
             elif dst == 4:
                 self._write(c.set_base, c.set_count, v, dirs=True)
+        self._cover(op, arg, done, sm, c)
         if not done:
             sm.stalls += 1
             return

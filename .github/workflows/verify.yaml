@@ -1,0 +1,22 @@
+name: verify
+on: [push, workflow_dispatch]
+jobs:
+  model-and-rtl:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install tools
+        run: sudo apt-get update && sudo apt-get install -y iverilog yosys
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install pytest cocotb==2.1.0
+      - name: Model, assembler and protocol tests; RTL vs model, cycle by cycle
+        run: LOOM_FUZZ=100 python -m pytest -q tests tb
+      - name: Gate script (lint, size budget, coverage)
+        run: python scripts/check_all.py --fuzz 30 --out check.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: check
+          path: check.json

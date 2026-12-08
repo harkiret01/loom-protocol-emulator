@@ -1,0 +1,53 @@
+# Tiny Tapeout project information
+project:
+  title:        "Loom protocol engine"
+  author:       "Harkiret Singh"
+  discord:      ""
+  description:  "Programmable protocol engine: two timing-exact state machines speak UART, SPI, I2C and more from firmware"
+  language:     "Verilog"
+  clock_hz:     60000000
+
+  tiles: "8x4"
+
+  top_module:  "tt_um_harkiret01_loom"
+
+  source_files:
+    - "project.v"
+    - "loom_hostspi.v"
+    - "loom_core.v"
+    - "loom_sm.v"
+    - "loom_fifo.v"
+
+pinout:
+  # Inputs
+  ui[0]: "HOST_SCK"
+  ui[1]: "HOST_CS_N"
+  ui[2]: "HOST_MOSI"
+  ui[3]: "IN3"
+  ui[4]: "IN4"
+  ui[5]: "IN5"
+  ui[6]: "IN6"
+  ui[7]: "IN7"
+
+  # Outputs
+  uo[0]: "OUT8"
+  uo[1]: "OUT9"
+  uo[2]: "OUT10"
+  uo[3]: "OUT11"
+  uo[4]: "OUT12"
+  uo[5]: "OUT13"
+  uo[6]: "OUT14"
+  uo[7]: "HOST_MISO"
+
+  # Bidirectional pins
+  uio[0]: "IO16"
+  uio[1]: "IO17"
+  uio[2]: "IO18"
+  uio[3]: "IO19"
+  uio[4]: "IO20"
+  uio[5]: "IO21"
+  uio[6]: "IO22"
+  uio[7]: "IO23"
+
+# Do not change!
+yaml_version: 6

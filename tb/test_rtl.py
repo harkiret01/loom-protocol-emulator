@@ -168,3 +168,31 @@ def test_random_programs_rtl(seed):
 
     h.run(1500, host, enable=(0, 1))
     h.compare()
+
+
+def test_fifo_stalls_and_irq_handshake_rtl():
+    """Autopush and PUSH stalling on a full RX FIFO, and an IRQ handshake between the two SMs."""
+    h = Harness()
+    a = assemble("""
+        irq wait 1
+    loop:
+        in x, 8
+        jmp loop
+    """)
+    b = assemble("""
+        wait 1 irq 1 [3]
+    loop:
+        push
+        jmp loop
+    """)
+    h.load(a, 0)
+    h.load(b, 8)
+    h.configure(0, a, 0, autopush=True, push_thresh=8)
+    h.configure(1, b, 8)
+
+    def host(j, lm):
+        if j in (60, 61, 90) and lm.sms[j % 2].rxf:
+            return ("get", j % 2)
+    h.run(120, host, enable=(0, 1))
+    assert h.lm.sms[0].stalls and h.lm.sms[1].stalls
+    h.compare()

@@ -87,18 +87,19 @@ module loom_core #(parameter N_SM = 2) (
         end
     end
 
+    integer j;   // separate loop variable for the clocked block
     always @(posedge clk) begin
         if (!rst_n) begin
             pin_out <= 0; pin_oe <= 0; irq <= 0;
-            for (i = 0; i < N_SM; i = i + 1) begin
-                en[i] <= 0; rst_req[i] <= 0; clkdiv[i] <= 1; pinctrl[i] <= 0; execctrl[i] <= 24'h007C00;
-                shiftctrl[i] <= 24'h008203; crcpoly[i] <= 0; crcinit[i] <= 0; mmask[i] <= 0; mval[i] <= 0;
+            for (j = 0; j < N_SM; j = j + 1) begin
+                en[j] <= 0; rst_req[j] <= 0; clkdiv[j] <= 1; pinctrl[j] <= 0; execctrl[j] <= 24'h007C00;
+                shiftctrl[j] <= 24'h008203; crcpoly[j] <= 0; crcinit[j] <= 0; mmask[j] <= 0; mval[j] <= 0;
             end
         end else begin
             pin_out <= n_out;
             pin_oe  <= n_oe;
             irq     <= (irq & ~n_clr) | n_set;
-            for (i = 0; i < N_SM; i = i + 1) rst_req[i] <= 0;
+            for (j = 0; j < N_SM; j = j + 1) rst_req[j] <= 0;
             if (we) begin
                 if (addr < 8'h20) imem[addr[4:0]] <= wdata[15:0];
                 else if (sm_space) begin
@@ -118,7 +119,7 @@ module loom_core #(parameter N_SM = 2) (
                 else if (addr == 8'h40) pin_out <= wdata[23:0];
                 else if (addr == 8'h41) pin_oe  <= wdata[23:0];
                 else if (addr == 8'h42) irq     <= ((irq & ~n_clr) | n_set) & ~wdata[7:0];
-                else if (addr == 8'h44) for (i = 0; i < N_SM; i = i + 1) en[i] <= wdata[i];
+                else if (addr == 8'h44) for (j = 0; j < N_SM; j = j + 1) en[j] <= wdata[j];
             end
         end
     end
