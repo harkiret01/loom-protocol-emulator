@@ -206,3 +206,35 @@ def _encode(line, prog, labels, defines):
 def assemble_file(path):
     with open(path) as f:
         return assemble(f.read())
+
+
+def main(argv=None):
+    """python3 -m loom.asm prog.loom [--format hex|py|json]"""
+    import argparse
+    import json
+    ap = argparse.ArgumentParser(prog="python3 -m loom.asm", description="Assemble a Loom program")
+    ap.add_argument("file")
+    ap.add_argument("--format", choices=["hex", "py", "json"], default="hex")
+    a = ap.parse_args(argv)
+    try:
+        p = assemble_file(a.file)
+    except AsmError as e:
+        raise SystemExit(f"{a.file}: {e}")
+    info = {"name": p.name, "words": p.words, "labels": p.labels, "wrap_target": p.wrap_target, "wrap": p.wrap,
+            "sideset_bits": p.sideset_bits, "sideset_opt": p.sideset_opt, "sideset_pindirs": p.sideset_pindirs}
+    if a.format == "json":
+        print(json.dumps(info, indent=2))
+    elif a.format == "py":
+        print(f"# {p.name}: assembled from {a.file}")
+        words = "[" + ", ".join(f"0x{w:04x}" for w in p.words) + "]"
+        rest = ", ".join(f"{k!r}: {v!r}" for k, v in info.items() if k != "words")
+        print(f"{p.name.upper()} = {{'words': {words}, {rest}}}")
+    else:
+        for i, (w, src) in enumerate(zip(p.words, p.source)):
+            print(f"{i:2d}: {w:04x}   {src}")
+        print(f"; labels {p.labels}  wrap {p.wrap_target}..{p.wrap}  side-set {p.sideset_bits}"
+              f"{' opt' if p.sideset_opt else ''}{' pindirs' if p.sideset_pindirs else ''}")
+
+
+if __name__ == "__main__":
+    main()

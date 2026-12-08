@@ -1,36 +1,49 @@
 # Loom: a programmable protocol engine for Tiny Tapeout
 
-Entry in progress for Jane Street's protocol emulator ASIC competition (deadline 18 January 2027).
+Loom is a small chip that speaks serial protocols from firmware. Two state machines run timing-exact programs on the pins: every instruction takes exactly one clock plus an optional delay, and any instruction can also set pins through side-set.
+- **Programs:** UART transmit is 4 instructions, UART receive 9, SPI 2, and I2C with repeated start and clock stretching 22.
+- **New protocols:** a protocol the chip was never designed for is a new program, not new silicon.
+- **Hardware help:** a CRC unit in the shift path and a USB-style line coder (NRZI + bit stuffing) take the bit-level work off the program, so faster serial protocols fit in a few instructions.
 
-Loom speaks serial protocols from firmware. A few tiny state machines run timing-exact programs on the chip's pins; UART, SPI and I2C are 2–22-instruction programs, and a new protocol is a new program, not new silicon. A CRC unit in the shift path and pattern-match waits are aimed at the stretch goals (low-speed USB, 10 Mbit Ethernet).
+Entry for Jane Street's protocol emulator ASIC competition. Tiny Tapeout, IHP 130 nm (CMOS5L), 8×4 tiles, 60 MHz.
 
-- **Spec:** [`docs/ISA.md`](docs/ISA.md)
-- **Reference model** (cycle-accurate, Python): [`loom/model.py`](loom/model.py); the RTL will be checked against it cycle by cycle
-- **Assembler:** [`loom/asm.py`](loom/asm.py)
-- **Programs:** [`programs/`](programs/): `uart_tx`, `uart_rx`, `spi_mode0`, `i2c`, `nrzi_tx`, `nrzi_rx`
-- **Protocol models** written independently of the engine (UART decoder, SPI target, I2C target with clock stretching): [`loom/devices.py`](loom/devices.py)
+## Contents
 
-- **RTL** (Verilog): [`rtl/`](rtl/): `loom_core` (register bus, instruction memory, pins, IRQs), `loom_sm` (one state machine), `loom_fifo`
-- **RTL vs model:** [`tb/compare.py`](tb/compare.py) runs each scenario on the model with live device models, records what the devices drive, replays it to the RTL in Icarus Verilog, and compares the full state after every clock: pins, IRQs, and each SM's PC, X, Y, ISR/OSR and counts, CRC, delay and FIFO levels.
+| | |
+|---|---|
+| [`docs/ISA.md`](docs/ISA.md) | Architecture, instruction set, encoding, configuration and register map |
+| [`docs/protocols.md`](docs/protocols.md) | The protocol programs, their size and speed, and how to add one |
+| [`docs/VERIFICATION.md`](docs/VERIFICATION.md) | How it is verified, including a bug that only formal verification found |
+| [`docs/info.md`](docs/info.md) | Datasheet: pins and how to test on the demo board |
+| [`src/`](src/) | Verilog: `project.v` (top level), `loom_hostspi.v` (SPI host port), `loom_core.v`, `loom_sm.v`, `loom_fifo.v` |
+| [`loom/`](loom/) | Cycle-accurate model, assembler (`python3 -m loom.asm`), protocol device models, coverage, register map |
+| [`programs/`](programs/) | `uart_tx`, `uart_rx`, `spi_mode0`, `i2c`, `nrzi_tx`, `nrzi_rx` |
+| [`firmware/loom_board.py`](firmware/loom_board.py) | Driver for the demo board's RP2040 (MicroPython; also runs on CPython) |
+| [`tests/`](tests/), [`tb/`](tb/), [`test/`](test/), [`formal/`](formal/) | Model tests, RTL vs model every cycle, chip-level cocotb tests, formal properties |
+| [`scripts/check_all.py`](scripts/check_all.py) | The gate: lint, all tests, coverage, size budget |
+| [`.claude/agents/`](.claude/agents/), [`CLAUDE.md`](CLAUDE.md) | Review roles (builder, reviewer, area/timing watchdog, auditor, protocol author, submission checker) and the workflow |
+
+## Quick start
 
 ```bash
-pip install pytest                       # plus Icarus Verilog for tb/
-python3 -m pytest -q tests tb            # 38 tests
-LOOM_FUZZ=300 python3 -m pytest -q tb -k random     # more random-program seeds
+pip install pytest cocotb==2.1.0             # plus Icarus Verilog and Yosys
+python3 -m pytest -q tests tb                 # model, protocols, RTL vs model every cycle
+(cd test && make)                             # chip-level tests through the pins
+python3 scripts/check_all.py                  # everything, with coverage and the size budget
+sh formal/run.sh                              # formal properties (needs yosys-smtbmc + z3)
+python3 -m loom.asm programs/uart_tx.loom     # assemble
 ```
 
 ## Status
 
 | | |
 |---|---|
-| ISA v0, model, assembler | done |
-| UART TX/RX (incl. ±3 % baud error, framing error), SPI mode 0 full duplex, I2C write/read/repeated start/NACK/clock stretching | passing against independent protocol models |
-| CRC unit (CRC-32, CRC-16/CCITT, CRC-5/USB, CRC-8) | passing against the standard check values |
-| Line coder (NRZI + bit stuffing, USB-style) | model, RTL and tests: transmit and receive checked against an independent USB line-coding model; RTL loopback matches the model |
-| Verilog RTL (2 SMs) | matches the model cycle for cycle: UART TX/RX, SPI, I2C with clock stretching, CRC-32, 300 random-program runs |
-| Size (Yosys, generic gates) | about 21.5k cells, including about 1.9k flip-flops (after limiting the CRC to 8 bits per instruction and sharing one pin-write path; first version was 73k) |
-| Host SPI port + Tiny Tapeout top level (`tt_um_harkiret01_loom`) | chip-level cocotb tests through the pins pass: register readback, UART loopback between the two SMs, SPI against a target |
-| Gate script `scripts/check_all.py` | lint, model tests, RTL comparison, chip tests, size budget, functional coverage (75/75 bins) |
-| Review agents (`.claude/agents/`) | builder, independent reviewer, PPA watchdog, verification auditor, protocol author, submission checker; workflow in `CLAUDE.md` |
-| GDS flow on GitHub Actions | running |
-| USB low-speed / 10BASE-T demos | stretch |
+| ISA, model, assembler, 6 protocol programs | done |
+| Verilog: 2 state machines, SPI host port, Tiny Tapeout top level | done; matches the model every cycle |
+| Verification | model and protocol tests, RTL vs model, random programs, formal properties, chip-level tests; 79/79 coverage bins |
+| Size | 15,985 Yosys generic cells, 1,729 flip-flops; about 239k µm² mapped to IHP cells |
+| Tiny Tapeout GDS (CMOS5L, 8×4 tiles, 60 MHz) | see the `gds` workflow |
+
+## Licence
+
+Apache 2.0.
