@@ -115,11 +115,12 @@ def test_audit_set_crc_keep_and_reset():
 def test_audit_crc_tap_selects_shifter():
     """`crc_tap`: only the selected shifter feeds the CRC."""
     for tap in ("out", "in"):
-        lm, sm = make("set crc, 1\nout null, 8\nmov x, crc\nin y, 8\nmov y, crc\nirq wait 0",
+        # [1]: a CRC read sees a feed one clock after the feeding instruction (ISA.md)
+        lm, sm = make("set crc, 1\nout null, 8 [1]\nmov x, crc\nin y, 8 [1]\nmov y, crc\nirq wait 0",
                       crc_width=8, crc_poly=0x8C, crc_tap=tap)
         sm.osr, sm.osr_cnt = 0xA5, 0
         sm.y = 0x3C
-        lm.run(5)
+        lm.run(7)
         if tap == "out":
             assert sm.x != 0 and sm.y == sm.x
         else:
@@ -255,3 +256,18 @@ def test_audit_fifo_depth_and_host_full_write():
     assert isa.FIFO_DEPTH == 2
     assert lm.put(0, 1) and lm.put(0, 2) and not lm.put(0, 3)
     assert list(lm.sms[0].txf) == [1, 2]
+
+
+def test_crc_read_latency():
+    """ISA.md "CRC read latency": IN/MOV read the CRC without the bits shifted in the previous
+    clock; from the clock after that on they see them."""
+    def crc_after(prog, cycles):
+        lm, sm = make(prog, crc_width=8, crc_poly=0x8C, crc_tap="out")
+        sm.osr, sm.osr_cnt = 0xA5, 0
+        lm.run(cycles)
+        return sm
+    back_to_back = crc_after("set crc, 1\nout null, 8\nmov x, crc\nmov y, crc\nirq wait 0", 5)
+    assert back_to_back.x == 0                      # the read right after the feed: old value
+    assert back_to_back.y != 0 and back_to_back.y == back_to_back.crc
+    delayed = crc_after("set crc, 1\nout null, 8 [1]\nmov x, crc\nirq wait 0", 5)
+    assert delayed.x == delayed.crc != 0

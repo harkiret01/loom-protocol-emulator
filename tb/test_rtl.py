@@ -382,3 +382,30 @@ def test_rx_stuffing_counter_starts_at_zero_when_turned_on_rtl():
         h.lm.devices.append(LineSource(17, 8, [0], start=4))
         h.run(8 * 16 + turn_on, lambda j, lm: ("shiftctrl", 0, sc) if j == turn_on else None)
         h.compare()
+
+
+@pytest.mark.parametrize("clkdiv", [1, 3])
+def test_crc_read_latency_rtl(clkdiv):
+    """A CRC read in the clock right after a feed sees the old value; with clkdiv > 1 or a delay the
+    next instruction sees the new one. Back-to-back feeds keep folding in one per clock."""
+    h = Harness()
+    p = assemble("""
+        mov osr, ~null
+        set crc, 1
+        out null, 8
+        mov x, crc
+        out null, 3
+        out null, 5
+        mov y, crc
+        mov isr, crc
+        irq wait 0
+    """)
+    h.load(p)
+    h.configure(0, p, crc_width=16, crc_poly=0xA001, crc_init_ones=True, clkdiv=clkdiv)
+    h.run(40 * clkdiv, None)
+    sm = h.lm.sms[0]
+    if clkdiv == 1:
+        assert sm.x == 0xFFFF and sm.y != sm.isr == sm.crc
+    else:
+        assert sm.x != 0xFFFF and sm.y == sm.isr == sm.crc
+    h.compare()

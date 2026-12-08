@@ -30,7 +30,8 @@ module loom_sm (
     output wire [31:0] host_rdata,
     output wire [2:0]  tx_level, rx_level,
     // state, for the comparison testbench
-    output reg  [31:0] x, y, isr, osr, crc,
+    output reg  [31:0] x, y, isr, osr,
+    output wire [31:0] crc,                  // the CRC as instructions see it (pending bits folded in)
     output reg  [5:0]  isr_cnt, osr_cnt,
     output reg  [4:0]  delay
 );
@@ -64,6 +65,14 @@ module loom_sm (
     reg [4:0]  pc;
     reg [15:0] div_cnt;
     reg        crc_on, irq_wait;
+    // CRC pipeline: the bits an instruction shifts are registered and folded in on the next clock,
+    // which keeps the 8-step LFSR off the shifter and pin paths. `crc` is the value with the
+    // pending bits folded in; IN/MOV read crc_q, so a read in the clock right after a feed does
+    // not see that feed yet (docs/ISA.md, "CRC read latency").
+    reg [31:0] crc_q;
+    reg        p_go;
+    reg [7:0]  p_data;
+    reg [3:0]  p_n;
     reg        tx_line, rx_prev;      // line coder state
     reg [2:0]  tx_ones, rx_ones;
     assign pc_o = pc;
@@ -98,24 +107,32 @@ module loom_sm (
         end
     endfunction
 
-    function [31:0] crc_feed;               // shift n bits of data through the CRC (reflected LFSR)
+    function [31:0] crc_feed;               // shift n bits (LSB first) through the CRC (reflected LFSR)
         input [31:0] c;
-        input [31:0] data;
+        input [7:0]  bits;          // already in shift order: bit 0 goes first
         input [3:0]  n;             // 1..8
-        input        lsb_first;
         input [31:0] poly;
         integer i;
-        reg b, fb;
-        reg [3:0] k;
+        reg fb;
         begin
             crc_feed = c;
             for (i = 0; i < 8; i = i + 1)
                 if (i < n) begin
-                    k = n - 4'd1 - i[3:0];                // MSB first: bit n-1 down to 0
-                    b = lsb_first ? data[i] : data[k[2:0]];
-                    fb = crc_feed[0] ^ b;
+                    fb = crc_feed[0] ^ bits[i];
                     crc_feed = (crc_feed >> 1) ^ (fb ? poly : 32'd0);
                 end
+        end
+    endfunction
+
+    function [7:0] shift_order;             // the n data bits in the order they are shifted
+        input [7:0] d;
+        input [3:0] n;
+        input       lsb_first;
+        reg [7:0] rev;
+        integer i;
+        begin
+            for (i = 0; i < 8; i = i + 1) rev[i] = d[7 - i];
+            shift_order = lsb_first ? d : (rev >> (4'd8 - n));   // MSB first: bit n-1 goes first
         end
     endfunction
 
@@ -132,6 +149,7 @@ module loom_sm (
 
     // ---------------------------------------------------------------- one instruction cycle
     wire [31:0] crc_start = (crc_init_ones && crc_width != 0) ? low_bits(crc_width) : 32'd0;
+    assign crc = p_go ? crc_feed(crc_q, p_data, p_n, crc_poly) : crc_q;
     wire [15:0] div_eff = (clkdiv == 16'd0) ? 16'd1 : clkdiv;
     wire        tick  = enable && (div_cnt + 16'd1 >= div_eff);
     wire        issue = tick && (delay == 5'd0) && !restart;   // a restart discards the instruction
@@ -150,7 +168,7 @@ module loom_sm (
     // one 64-bit funnel shifter serves IN and OUT in both shift directions
     reg  [31:0] in_src;
     always @(*) case (arg[7:5])
-        3'd0: in_src = pins_in;  3'd1: in_src = x;  3'd2: in_src = y;  3'd4: in_src = crc;
+        3'd0: in_src = pins_in;  3'd1: in_src = x;  3'd2: in_src = y;  3'd4: in_src = crc_q;            // CRC reads lag a feed by one clock (docs/ISA.md)
         3'd6: in_src = isr;      3'd7: in_src = osr; default: in_src = 32'd0;
     endcase
     wire [31:0] in_data  = in_src & low_bits(cnt);
@@ -168,6 +186,9 @@ module loom_sm (
     reg [31:0] n_x, n_y, n_isr, n_osr, n_crc;
     reg [5:0]  n_isr_cnt, n_osr_cnt;
     reg        n_crc_on, n_irq_wait;
+    reg        n_p_go;
+    reg [7:0]  n_p_data;
+    reg [3:0]  n_p_n;
     reg        n_tx_line, n_rx_prev, coded, stuffed, cb;
     reg [2:0]  n_tx_ones, n_rx_ones;
     reg [31:0] data, v;
@@ -182,6 +203,7 @@ module loom_sm (
     always @(*) begin
         done = 1'b1; jumped = 1'b0; refilled = 1'b0;
         n_pc = pc; n_x = x; n_y = y; n_isr = isr; n_osr = osr; n_crc = crc;
+        n_p_go = 1'b0; n_p_data = p_data; n_p_n = p_n;
         n_isr_cnt = isr_cnt; n_osr_cnt = osr_cnt; n_crc_on = crc_on; n_irq_wait = irq_wait;
         n_tx_line = tx_line; n_rx_prev = rx_prev; n_tx_ones = tx_ones; n_rx_ones = rx_ones;
         coded = 0; stuffed = 0; cb = 0;
@@ -329,7 +351,7 @@ module loom_sm (
                     3'd1: v = x;
                     3'd2: v = y;
                     3'd3: v = 0;
-                    3'd4: v = crc;
+                    3'd4: v = crc_q;
                     3'd5: v = {24'd0, 1'b0, rx_level, 1'b0, tx_level};
                     3'd6: v = isr;
                     3'd7: v = osr;
@@ -385,7 +407,7 @@ module loom_sm (
             end
             // the CRC unit takes shifts of 1-8 bits
             if (crc_go && crc_on && crc_width != 0 && cnt <= 6'd8)
-                n_crc = crc_feed(crc, data, cnt[3:0], crc_lsb, crc_poly);
+                begin n_p_go = 1'b1; n_p_data = shift_order(data[7:0], cnt[3:0], crc_lsb); n_p_n = cnt[3:0]; end
             if (done && !jumped)
                 n_pc = (pc == wrap) ? wrap_target : pc + 1'b1;
         end
@@ -396,21 +418,27 @@ module loom_sm (
         if (!rst_n || restart) begin
             // reset uses constants only; a restart loads the configured start PC and CRC value
             pc <= rst_n ? start_pc : 5'd0; x <= 0; y <= 0; isr <= 0; osr <= 0; isr_cnt <= 0; osr_cnt <= 6'd32;
-            crc <= rst_n ? crc_start : 32'd0; crc_on <= 1'b0; delay <= 0; div_cnt <= 0; irq_wait <= 1'b0;
+            crc_q <= rst_n ? crc_start : 32'd0; p_go <= 1'b0; p_data <= 0; p_n <= 0; crc_on <= 1'b0; delay <= 0; div_cnt <= 0; irq_wait <= 1'b0;
             tx_line <= 1'b1; rx_prev <= 1'b1; tx_ones <= 0; rx_ones <= 0;
-        end else if (enable) begin
+        end else begin
+          // pending CRC bits are folded in on the next clock whatever the SM does (an issuing
+          // instruction overrides this below with n_crc, which already includes them)
+          if (p_go) begin crc_q <= crc; p_go <= 1'b0; end
+          if (enable) begin
             div_cnt <= tick ? 16'd0 : div_cnt + 16'd1;
             if (tick) begin
                 if (delay != 0) delay <= delay - 1'b1;
                 else begin
                     // stalled instructions still update what they changed (e.g. irq wait flag)
                     pc <= n_pc; x <= n_x; y <= n_y; isr <= n_isr; osr <= n_osr;
-                    isr_cnt <= n_isr_cnt; osr_cnt <= n_osr_cnt; crc <= n_crc;
+                    isr_cnt <= n_isr_cnt; osr_cnt <= n_osr_cnt; crc_q <= n_crc;
+                    p_go <= n_p_go; p_data <= n_p_data; p_n <= n_p_n;
                     crc_on <= n_crc_on; irq_wait <= n_irq_wait;
                     tx_line <= n_tx_line; rx_prev <= n_rx_prev; tx_ones <= n_tx_ones; rx_ones <= n_rx_ones;
                     if (done) delay <= dly_val;
                 end
             end
+          end
         end
     end
 `ifdef FORMAL

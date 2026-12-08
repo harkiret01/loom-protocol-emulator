@@ -67,6 +67,8 @@ class SM:
     isr_cnt: int = 0
     crc: int = 0
     crc_on: bool = False
+    crc_prev: int = 0               # CRC before the latest feed, and the clock of that feed: IN/MOV
+    crc_fed_at: int = -10           # reads in the next clock still see crc_prev (docs/ISA.md)
     delay: int = 0
     div_cnt: int = 0
     irq_wait: bool = False
@@ -129,6 +131,7 @@ class Loom:
         sm.restart_cycle = self.cycle
         sm.pc, sm.x, sm.y, sm.isr, sm.osr, sm.isr_cnt, sm.osr_cnt = sm.cfg.start_pc, 0, 0, 0, 0, 0, 32
         sm.crc, sm.crc_on, sm.delay, sm.div_cnt, sm.irq_wait = crc_start(sm.cfg), False, 0, 0, False
+        sm.crc_fed_at = -10
         sm.tx_line, sm.rx_prev, sm.tx_ones, sm.rx_ones = 1, 1, 0, 0
         sm.txf.clear()
         sm.rxf.clear()
@@ -227,6 +230,7 @@ class Loom:
             return                     # the CRC unit takes shifts of 1-8 bits per instruction
         b = f"crc.{sm.cfg.crc_tap}.{'lsb' if lsb_first else 'msb'}.{'8' if n == 8 else 'lt8'}"
         self.coverage[b] = self.coverage.get(b, 0) + 1
+        sm.crc_prev, sm.crc_fed_at = sm.crc, self.cycle
         poly = sm.cfg.crc_poly & M32
         order = range(n) if lsb_first else range(n - 1, -1, -1)
         for i in order:                       # one LFSR step per bit, shifting right (reflected form)
@@ -235,6 +239,10 @@ class Loom:
             sm.crc >>= 1
             if fb:
                 sm.crc ^= poly
+
+    def _crc_read(self, sm):
+        """The CRC as IN/MOV see it: a feed becomes visible one clock after the instruction that made it."""
+        return sm.crc_prev if sm.crc_fed_at == self.cycle - 1 else sm.crc
 
     def _cover(self, op, arg, done, sm, c):
         from .coverage import bins_for
@@ -317,7 +325,7 @@ class Loom:
             if c.autopush and sm.isr_cnt + n >= c.push_thresh and len(sm.rxf) >= isa.FIFO_DEPTH:
                 done = False
             else:
-                data = {0: self._read(c.in_base), 1: sm.x, 2: sm.y, 4: sm.crc, 6: sm.isr, 7: sm.osr}.get(src, 0)
+                data = {0: self._read(c.in_base), 1: sm.x, 2: sm.y, 4: self._crc_read(sm), 6: sm.isr, 7: sm.osr}.get(src, 0)
                 data &= (1 << n) - 1
                 if c.crc_tap == "in":
                     self._crc_feed(sm, data, n, c.in_shift_right)
@@ -400,7 +408,7 @@ class Loom:
                     self._refill(sm)
         elif op == isa.OP_MOV:
             dst, mop, src = arg >> 5, (arg >> 3) & 3, arg & 7
-            v = {0: self._read(c.in_base), 1: sm.x, 2: sm.y, 3: 0, 4: sm.crc,
+            v = {0: self._read(c.in_base), 1: sm.x, 2: sm.y, 3: 0, 4: self._crc_read(sm),
                  5: len(sm.txf) | (len(sm.rxf) << 4), 6: sm.isr, 7: sm.osr}[src]
             if mop == 1:
                 v = ~v & M32

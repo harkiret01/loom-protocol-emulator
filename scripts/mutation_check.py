@@ -10,7 +10,8 @@ import sys
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 MUTANTS = [  # (name, correct text, buggy text, tests that must catch it)
     ("counter overflow (formal)", "({1'b0, isr_cnt} + {1'b0, cnt} >= {1'b0, push_th})", "(isr_cnt + cnt >= push_th)", "full_isr"),
-    ("CRC MSB-first 8-bit index", "b = lsb_first ? data[i] : data[k[2:0]];", "b = lsb_first ? data[i] : data[n[2:0] - 1 - i];", "every_shift or crc_8bit"),
+    ("CRC MSB-first 8-bit index", "shift_order = lsb_first ? d : (rev >> (4'd8 - n));", "shift_order = lsb_first ? d : (rev >> (4'd8 - {1'b0, n[2:0]}));", "every_shift or crc_8bit"),
+    ("CRC read lags a feed by one clock", "3'd4: v = crc_q;", "3'd4: v = crc;", "latency"),
     ("restart discards instruction", "issue = tick && (delay == 5'd0) && !restart;", "issue = tick && (delay == 5'd0);", "restart"),
     ("pin write base mod 24", "rm = {m, m} << ((base >= 5'd24) ? base - 5'd24 : base);", "rm = {m, m} << base;", "bases_wrap"),
     ("pin read base mod 24", "r = {lv, lv} >> ((base >= 5'd24) ? base - 5'd24 : base);", "r = {lv, lv} >> base;", "in_base_wraps"),
