@@ -11,6 +11,16 @@ from . import isa
 M32 = 0xFFFFFFFF
 
 
+def crc_fold(c, bits, n, poly):
+    """Shift n bits (bit 0 first) through the reflected LFSR."""
+    for k in range(n):
+        fb = (c ^ (bits >> k)) & 1
+        c >>= 1
+        if fb:
+            c ^= poly & M32
+    return c
+
+
 def crc_start(c):
     return ((1 << min(c.crc_width, 32)) - 1) if (c.crc_init_ones and c.crc_width) else 0
 
@@ -65,10 +75,9 @@ class SM:
     osr_cnt: int = 32               # bits shifted out since the last refill (32 = empty)
     isr: int = 0
     isr_cnt: int = 0
-    crc: int = 0
+    crc_q: int = 0                  # committed CRC: what IN/MOV read
+    crc_pend: tuple = None          # (bits in shift order, n, clock) shifted in but not folded in yet
     crc_on: bool = False
-    crc_prev: int = 0               # CRC before the latest feed, and the clock of that feed: IN/MOV
-    crc_fed_at: int = -10           # reads in the next clock still see crc_prev (docs/ISA.md)
     delay: int = 0
     div_cnt: int = 0
     irq_wait: bool = False
@@ -78,6 +87,19 @@ class SM:
     rx_ones: int = 0
     restart_pending: bool = False
     restart_cycle: int = -10        # clock in which the last restart took effect (none yet)
+
+    @property
+    def crc(self):
+        """The CRC with any pending bits folded in, using the polynomial in effect now. The RTL folds
+        pending bits into crc_q one clock after the feed, with that clock's CRC_POLY (docs/ISA.md)."""
+        if self.crc_pend is None:
+            return self.crc_q
+        bits, n, _ = self.crc_pend
+        return crc_fold(self.crc_q, bits, n, self.cfg.crc_poly)
+
+    @crc.setter
+    def crc(self, value):
+        self.crc_q, self.crc_pend = value, None
     txf: deque = field(default_factory=deque)   # host -> engine
     rxf: deque = field(default_factory=deque)   # engine -> host
     stalls: int = 0
@@ -131,7 +153,6 @@ class Loom:
         sm.restart_cycle = self.cycle
         sm.pc, sm.x, sm.y, sm.isr, sm.osr, sm.isr_cnt, sm.osr_cnt = sm.cfg.start_pc, 0, 0, 0, 0, 0, 32
         sm.crc, sm.crc_on, sm.delay, sm.div_cnt, sm.irq_wait = crc_start(sm.cfg), False, 0, 0, False
-        sm.crc_fed_at = -10
         sm.tx_line, sm.rx_prev, sm.tx_ones, sm.rx_ones = 1, 1, 0, 0
         sm.txf.clear()
         sm.rxf.clear()
@@ -205,6 +226,9 @@ class Loom:
                 self._do_restart(sm)
             else:
                 self._step_sm(sm, lv_in)
+        for sm in self.sms:                    # bits queued in an earlier clock are folded in now
+            if sm.crc_pend is not None and sm.crc_pend[2] < self.cycle:
+                sm.crc = sm.crc
         self.irq = (self.irq & ~self.irq_clr | self.irq_set) & 0xFF
         self.level = self._resolve()
         for d in self.devices:
@@ -230,19 +254,14 @@ class Loom:
             return                     # the CRC unit takes shifts of 1-8 bits per instruction
         b = f"crc.{sm.cfg.crc_tap}.{'lsb' if lsb_first else 'msb'}.{'8' if n == 8 else 'lt8'}"
         self.coverage[b] = self.coverage.get(b, 0) + 1
-        sm.crc_prev, sm.crc_fed_at = sm.crc, self.cycle
-        poly = sm.cfg.crc_poly & M32
         order = range(n) if lsb_first else range(n - 1, -1, -1)
-        for i in order:                       # one LFSR step per bit, shifting right (reflected form)
-            b = (data >> i) & 1
-            fb = (sm.crc ^ b) & 1
-            sm.crc >>= 1
-            if fb:
-                sm.crc ^= poly
+        bits = sum(((data >> i) & 1) << k for k, i in enumerate(order))
+        sm.crc = sm.crc                # fold in any earlier pending bits, then queue these
+        sm.crc_pend = (bits, n, self.cycle)
 
     def _crc_read(self, sm):
         """The CRC as IN/MOV see it: a feed becomes visible one clock after the instruction that made it."""
-        return sm.crc_prev if sm.crc_fed_at == self.cycle - 1 else sm.crc
+        return sm.crc_q
 
     def _cover(self, op, arg, done, sm, c):
         from .coverage import bins_for

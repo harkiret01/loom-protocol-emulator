@@ -29,13 +29,13 @@ module tb;
             #1 clk = 1;
             #1;
             $fwrite(fd, "%06x %06x %02x", pin_out, pin_oe, irq);
-            $fwrite(fd, " %02x %08x %08x %08x %02x %08x %02x %08x %02x %0d %0d",
+            $fwrite(fd, " %02x %08x %08x %08x %02x %08x %02x %08x %08x %02x %0d %0d",
                 dut.g_sm[0].u.pc, dut.g_sm[0].u.x, dut.g_sm[0].u.y, dut.g_sm[0].u.isr, dut.g_sm[0].u.isr_cnt,
-                dut.g_sm[0].u.osr, dut.g_sm[0].u.osr_cnt, dut.g_sm[0].u.crc, dut.g_sm[0].u.delay,
+                dut.g_sm[0].u.osr, dut.g_sm[0].u.osr_cnt, dut.g_sm[0].u.crc, dut.g_sm[0].u.crc_q, dut.g_sm[0].u.delay,
                 dut.g_sm[0].u.tx_level, dut.g_sm[0].u.rx_level);
-            $fwrite(fd, " %02x %08x %08x %08x %02x %08x %02x %08x %02x %0d %0d\n",
+            $fwrite(fd, " %02x %08x %08x %08x %02x %08x %02x %08x %08x %02x %0d %0d\n",
                 dut.g_sm[1].u.pc, dut.g_sm[1].u.x, dut.g_sm[1].u.y, dut.g_sm[1].u.isr, dut.g_sm[1].u.isr_cnt,
-                dut.g_sm[1].u.osr, dut.g_sm[1].u.osr_cnt, dut.g_sm[1].u.crc, dut.g_sm[1].u.delay,
+                dut.g_sm[1].u.osr, dut.g_sm[1].u.osr_cnt, dut.g_sm[1].u.crc, dut.g_sm[1].u.crc_q, dut.g_sm[1].u.delay,
                 dut.g_sm[1].u.tx_level, dut.g_sm[1].u.rx_level);
             #4 clk = 0;
         end

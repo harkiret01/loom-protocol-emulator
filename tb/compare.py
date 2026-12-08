@@ -16,7 +16,7 @@ from loom.regs import pack_cfg
 
 ROOT = os.path.join(os.path.dirname(__file__), "..")
 RTL = ["src/loom_fifo.v", "src/loom_sm.v", "src/loom_core.v"]
-FIELDS = ["pc", "x", "y", "isr", "isr_cnt", "osr", "osr_cnt", "crc", "delay", "tx", "rx"]
+FIELDS = ["pc", "x", "y", "isr", "isr_cnt", "osr", "osr_cnt", "crc", "crc_q", "delay", "tx", "rx"]
 
 
 class Harness:
@@ -99,6 +99,9 @@ class Harness:
                 from loom.regs import apply_shiftctrl
                 apply_shiftctrl(lm.sms[op[1]].cfg, op[2])
                 line = [ext, 1, 0, 0x20 + 0x10 * op[1] + 4, op[2]]
+            elif op and op[0] == "poly":                # CRC_POLY write while running
+                lm.sms[op[1]].cfg.crc_poly = op[2]
+                line = [ext, 1, 0, 0x20 + 0x10 * op[1] + 5, op[2]]
             elif op:
                 raise ValueError(f"unknown host operation {op[0]!r}")
             self.lines.append(tuple(line))
@@ -108,7 +111,7 @@ class Harness:
         lm = self.lm
         st = [lm.pin_out & 0xFFFFFF, lm.pin_oe & 0xFFFFFF, lm.irq]
         for sm in lm.sms:
-            st += [sm.pc, sm.x, sm.y, sm.isr, sm.isr_cnt, sm.osr, sm.osr_cnt, sm.crc, sm.delay, len(sm.txf), len(sm.rxf)]
+            st += [sm.pc, sm.x, sm.y, sm.isr, sm.isr_cnt, sm.osr, sm.osr_cnt, sm.crc, sm.crc_q, sm.delay, len(sm.txf), len(sm.rxf)]
         return st
 
     # ---- RTL
@@ -134,7 +137,7 @@ class Harness:
                     raise AssertionError(f"cycle {len(states) - self.setup_lines}: X/Z in RTL state: {line.strip()}")
                 t = [v.replace("x", "0").replace("z", "0") for v in t]   # X allowed only during setup
                 states.append([int(t[0], 16), int(t[1], 16), int(t[2], 16)] +
-                              [int(v, 16) if i % 11 < 9 else int(v) for i, v in enumerate(t[3:])])
+                              [int(v, 16) if i % 12 < 10 else int(v) for i, v in enumerate(t[3:])])
         return states[self.setup_lines:], reads
 
     def compare(self):

@@ -31,7 +31,7 @@ module loom_sm (
     output wire [2:0]  tx_level, rx_level,
     // state, for the comparison testbench
     output reg  [31:0] x, y, isr, osr,
-    output wire [31:0] crc,                  // the CRC as instructions see it (pending bits folded in)
+    output wire [31:0] crc,                  // the CRC with pending bits folded in (IN/MOV read crc_q)
     output reg  [5:0]  isr_cnt, osr_cnt,
     output reg  [4:0]  delay
 );

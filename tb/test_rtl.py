@@ -163,6 +163,8 @@ def test_random_programs_rtl(seed):
             return ("put", n, rnd.getrandbits(32))
         if r < .3 and lm.sms[n].rxf:
             return ("get", n)
+        if r < .31 and lm.sms[n].cfg.crc_width:          # CRC_POLY change while running
+            return ("poly", n, rnd.getrandbits(lm.sms[n].cfg.crc_width))
         return None
 
     h.run(1500, host, enable=(0, 1))
@@ -408,4 +410,43 @@ def test_crc_read_latency_rtl(clkdiv):
         assert sm.x == 0xFFFF and sm.y != sm.isr == sm.crc
     else:
         assert sm.x != 0xFFFF and sm.y == sm.isr == sm.crc
+    h.compare()
+
+
+@pytest.mark.parametrize("at", range(8))
+def test_crc_poly_write_around_a_feed_rtl(at):
+    """A CRC_POLY write while bits are pending: they are folded in with the polynomial in effect in
+    the clock after the feed (ISA.md, CRC read latency). Writes at every offset around the feed."""
+    h = Harness()
+    p = assemble("""
+        set x, 21
+        mov osr, x
+        set crc, 1
+        out null, 8
+        mov x, crc
+        mov y, crc
+        irq wait 0
+    """)
+    h.load(p)
+    h.configure(0, p, crc_width=16, crc_poly=0xA001, crc_init_ones=True)
+    h.run(14, lambda j, lm: ("poly", 0, 0x8408) if j == at else None)
+    h.compare()
+
+
+@pytest.mark.parametrize("gap", [0, 1])
+def test_in_crc_read_latency_rtl(gap):
+    """`in crc` has the same read latency as `mov ..., crc`."""
+    h = Harness()
+    p = assemble(f"""
+        mov osr, ~null
+        set crc, 1
+        out null, 8 [{gap}]
+        in crc, 16
+        irq wait 0
+    """)
+    h.load(p)
+    h.configure(0, p, crc_width=16, crc_poly=0xA001, crc_init_ones=True)
+    h.run(12, None)
+    sm = h.lm.sms[0]
+    assert ((sm.isr >> 16) == 0xFFFF) == (gap == 0) and sm.crc != 0xFFFF    # IN shifts right by default
     h.compare()
