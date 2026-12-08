@@ -13,7 +13,9 @@
 
   "//": "PL_TARGET_DENSITY_PCT - You can increase this if Global Placement fails with error GPL-0302.",
   "//": "Users have reported that values up to 80 worked well for them.",
-  "PL_TARGET_DENSITY_PCT": 60,
+  "//": "Loom: cells use ~25% of the area; 60% packs them into the middle and global routing overflowed",
+  "//": "in ~20% of tiles, which slowed post-route timing. 35% spreads them over the die.",
+  "PL_TARGET_DENSITY_PCT": 35,
 
   "//": "CLOCK_PERIOD - Increase this in case you are getting setup time violations.",
   "//": "The value is in nanoseconds, so 20ns == 50MHz.",
