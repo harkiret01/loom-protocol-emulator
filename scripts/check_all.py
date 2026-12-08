@@ -102,8 +102,7 @@ def check_coverage(fuzz):
     model.Loom.__init__ = init
     try:
         os.environ["LOOM_FUZZ"] = str(fuzz)
-        pytest.main(["-q", "-p", "no:cacheprovider", os.path.join(ROOT, "tests"),
-                     os.path.join(ROOT, "tb", "test_rtl.py"), "-k", "not rtl or random"])
+        pytest.main(["-q", "-p", "no:cacheprovider", os.path.join(ROOT, "tests"), os.path.join(ROOT, "tb")])
     finally:
         model.Loom.__init__ = orig
     bins = all_bins()

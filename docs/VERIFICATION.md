@@ -11,7 +11,7 @@ Loom's behaviour is defined once, in `docs/ISA.md`. It is executed by a cycle-ac
 | 5. Chip-level tests through the pins | The top level, the SPI host port and the pin map, as the board will use them | `test/test.py` (cocotb) |
 
 Two more checks sit beside these:
-- **Functional coverage** (`loom/coverage.py`) lists every instruction variant: stall and complete, FIFO edges, side-set modes, CRC and line-coder paths. The gate fails if any bin is unreached. All 79 bins are hit.
+- **Functional coverage** (`loom/coverage.py`) lists every instruction variant: stall and complete, FIFO edges, side-set modes, CRC and line-coder paths. The gate fails if any bin is unreached. All 84 bins are hit.
 - **A size budget** (`docs/ppa_budget.json`): area may not grow silently.
 
 ## 1. Protocols against independent models
@@ -46,7 +46,7 @@ Each seed fills all 32 instruction words with random 16-bit values and gives bot
 - wrap bounds;
 - CRC, line-coder and `wait match` settings.
 
-Pins change randomly wherever the chip is not driving, and the host pushes and pops at random. 1,500 cycles are compared on every edge. The default gate runs 50 seeds. Development runs use 300 (`LOOM_FUZZ=300`); all pass.
+Pins change randomly wherever the chip is not driving, and the host pushes and pops at random. 1,500 cycles are compared on every edge. `tb/` runs 12 seeds by default; the gate script runs 30, and the GitHub `verify` workflow runs 100. Development runs use 300 to 600 seeds (`LOOM_FUZZ=600`); all pass.
 
 ## 4. Formal properties
 
@@ -76,6 +76,18 @@ The cocotb tests in `test/` drive only the top-level pins of `tt_um_harkiret01_l
 - **SPI:** an SPI controller program exchanges bytes with a target model on the `uio` pins.
 
 The same tests run on the gate-level netlist in the Tiny Tapeout GDS workflow.
+
+## What the review agents found
+
+The first independent review of the finished design rejected it. `loom-reviewer` re-ran everything itself and read the spec, model and RTL side by side. `verification-auditor` wrote 75 new tests aimed at corners. Between them they found five real defects that every test above had passed:
+
+1. **MSB-first CRC with 8-bit shifts went to X.** `data[n[2:0] - 1 - i]` underflowed for n = 8, so CRC-16/CCITT and CRC-8 were broken in the RTL while the model was right. The protocol tests had checked MSB-first CRCs only in the model. Fixed with 4-bit index arithmetic. Tests now run every shift width in both directions and both taps on the RTL.
+2. **Side-set wider than 3 bits.** The assembler and the model allow up to 5 bits, but the configuration field was 2 bits wide and spilled into the next field. Widened to 3 bits.
+3. **Pin bases 24–31** wrapped differently in the RTL (the rotation shifted in zeros). The RTL now reduces the base modulo 24, as the model does. `jmp_pin` ≥ 24 now reads 0 instead of X.
+4. **Restart in a cycle where an instruction issues** still applied that instruction's pin and IRQ writes. Now the instruction is discarded, and this is specified.
+5. **The comparison harness turned X into 0** in every cycle, so an X could compare equal. X or Z after setup is now a failure. The coverage bins now separate 8-bit CRC shifts from narrower ones, per tap and direction. Before, one "MSB-first CRC" bin had been hit by the model alone.
+
+The auditor's tests are kept in the suite: `tb/test_audit_corners.py`, `tests/test_audit_spec.py`, and `test/test_audit.py` at chip level, which covers SCK at exactly clk/8, CS raised mid-byte and over-full FIFO bursts.
 
 ## Keeping it honest
 

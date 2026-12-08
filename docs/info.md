@@ -2,7 +2,13 @@
 
 Loom is a programmable protocol engine. Two small state machines run timing-exact programs on the chip's pins: each instruction takes exactly one clock (plus an optional delay), and pins can be changed by every instruction through side-set. A protocol is a program, not hardware: UART transmit is 4 instructions, UART receive 9, SPI mode 0 is 2, and I2C with repeated start and clock stretching is 22.
 
-Each state machine has two 32-bit scratch registers (X, Y), input and output shift registers with automatic FIFO transfers, 4-word FIFOs to the host, a clock divider, and a CRC unit in the shift path (any width up to 32, any polynomial, MSB-first or reflected), so CRC-32, CRC-16 or CRC-5 cost no instructions. `wait match` waits for a pattern on a group of pins in one instruction.
+Each state machine has:
+- two 32-bit scratch registers (X, Y);
+- input and output shift registers with automatic FIFO transfers;
+- 2-word FIFOs to the host;
+- a clock divider;
+- a CRC unit in the shift path: a 32-bit LFSR for any CRC up to 32 bits whose initial value is zero or all ones, LSB- or MSB-first, so CRC-32, CRC-16 or CRC-5 cost no instructions;
+- a USB-style line coder (NRZI and bit stuffing). `wait match` waits for a pattern on a group of pins in one instruction.
 
 The 32-word instruction memory, the configuration registers and the FIFOs are reached through an SPI host port, so the board's RP2040 loads a program and then streams data in and out.
 

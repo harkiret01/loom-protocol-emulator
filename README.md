@@ -40,8 +40,8 @@ python3 -m loom.asm programs/uart_tx.loom     # assemble
 |---|---|
 | ISA, model, assembler, 6 protocol programs | done |
 | Verilog: 2 state machines, SPI host port, Tiny Tapeout top level | done; matches the model every cycle |
-| Verification | model and protocol tests, RTL vs model, random programs, formal properties, chip-level tests; 79/79 coverage bins |
-| Size | 15,985 Yosys generic cells, 1,729 flip-flops; about 239k µm² mapped to IHP cells |
+| Verification | model and protocol tests, RTL vs model every cycle, random programs, formal properties, chip-level tests, an independent review and audit (5 defects found and fixed); 84/84 coverage bins |
+| Size | about 16.1k Yosys generic cells, 1,731 flip-flops; about 240k µm² mapped to IHP cells |
 | Tiny Tapeout GDS (CMOS5L, 8×4 tiles, 60 MHz) | see the `gds` workflow |
 
 ## Licence

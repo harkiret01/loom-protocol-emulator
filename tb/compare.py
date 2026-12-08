@@ -110,9 +110,15 @@ class Harness:
         states, reads = [], []
         for line in open(dump):
             if line.startswith("R "):
-                reads.append(int(line.split()[1], 16))
+                v = line.split()[1]
+                if "x" in v or "z" in v:
+                    raise AssertionError(f"host read returned X/Z: {v}")
+                reads.append(int(v, 16))
             else:
-                t = [v.replace("x", "0").replace("z", "0") for v in line.split()]   # X only before setup ends
+                t = line.split()
+                if len(states) >= self.setup_lines and any(("x" in v or "z" in v) for v in t):
+                    raise AssertionError(f"cycle {len(states) - self.setup_lines}: X/Z in RTL state: {line.strip()}")
+                t = [v.replace("x", "0").replace("z", "0") for v in t]   # X allowed only during setup
                 states.append([int(t[0], 16), int(t[1], 16), int(t[2], 16)] +
                               [int(v, 16) if i % 11 < 9 else int(v) for i, v in enumerate(t[3:])])
         return states[self.setup_lines:], reads

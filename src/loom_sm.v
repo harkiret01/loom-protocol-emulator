@@ -9,7 +9,7 @@ module loom_sm (
     input  wire        restart,          // one-cycle pulse: reset state, clear FIFOs, PC <- start_pc
     input  wire [15:0] clkdiv,
     input  wire [29:0] pinctrl,
-    input  wire [23:0] execctrl,
+    input  wire [24:0] execctrl,
     input  wire [28:0] shiftctrl,
     input  wire [31:0] crc_poly,
     input  wire [23:0] match_mask,
@@ -39,9 +39,9 @@ module loom_sm (
     wire [4:0] set_base = pinctrl[14:10], set_count = pinctrl[19:15];
     wire [4:0] in_base  = pinctrl[24:20], ss_base   = pinctrl[29:25];
     wire [4:0] jmp_pin = execctrl[4:0], wrap_target = execctrl[9:5], wrap = execctrl[14:10];
-    wire [1:0] ss_bits = execctrl[16:15];
-    wire       ss_opt = execctrl[17], ss_pindirs = execctrl[18];
-    wire [4:0] start_pc = execctrl[23:19];
+    wire [2:0] ss_bits = execctrl[17:15];
+    wire       ss_opt = execctrl[18], ss_pindirs = execctrl[19];
+    wire [4:0] start_pc = execctrl[24:20];
     wire       out_right = shiftctrl[0], in_right = shiftctrl[1];
     wire       autopull = shiftctrl[2], autopush = shiftctrl[3];
     wire [5:0] pull_th = shiftctrl[9:4], push_th = shiftctrl[15:10];
@@ -79,7 +79,7 @@ module loom_sm (
         input [4:0]  base;
         reg [47:0] r;
         begin
-            r = {lv, lv} >> base;
+            r = {lv, lv} >> ((base >= 5'd24) ? base - 5'd24 : base);
             read_pins = {r[7:0], r[23:0]};
         end
     endfunction
@@ -92,8 +92,8 @@ module loom_sm (
         reg [47:0] rm, rd;
         begin
             m  = (count >= 6'd24) ? 24'hFF_FFFF : ((24'd1 << count) - 1);
-            rm = {m, m} << base;
-            rd = {data[23:0], data[23:0]} << base;
+            rm = {m, m} << ((base >= 5'd24) ? base - 5'd24 : base);
+            rd = {data[23:0], data[23:0]} << ((base >= 5'd24) ? base - 5'd24 : base);
             pin_write = {rm[47:24], rd[47:24] & rm[47:24]};
         end
     endfunction
@@ -106,11 +106,13 @@ module loom_sm (
         input [31:0] poly;
         integer i;
         reg b, fb;
+        reg [3:0] k;
         begin
             crc_feed = c;
             for (i = 0; i < 8; i = i + 1)
                 if (i < n) begin
-                    b = lsb_first ? data[i] : data[n[2:0] - 1 - i];
+                    k = n - 4'd1 - i[3:0];                // MSB first: bit n-1 down to 0
+                    b = lsb_first ? data[i] : data[k[2:0]];
                     fb = crc_feed[0] ^ b;
                     crc_feed = (crc_feed >> 1) ^ (fb ? poly : 32'd0);
                 end
@@ -132,7 +134,7 @@ module loom_sm (
     wire [31:0] crc_start = (crc_init_ones && crc_width != 0) ? low_bits(crc_width) : 32'd0;
     wire [15:0] div_eff = (clkdiv == 16'd0) ? 16'd1 : clkdiv;
     wire        tick  = enable && (div_cnt + 16'd1 >= div_eff);
-    wire        issue = tick && (delay == 5'd0);
+    wire        issue = tick && (delay == 5'd0) && !restart;   // a restart discards the instruction
 
     wire [2:0] op  = instr[15:13];
     wire [4:0] fld = instr[12:8];
@@ -204,7 +206,7 @@ module loom_sm (
                     3'd3: take = (y == 0);
                     3'd4: take = (y != 0);
                     3'd5: take = (x != y);
-                    3'd6: take = level[jmp_pin];
+                    3'd6: take = (jmp_pin < 5'd24) ? level[jmp_pin] : 1'b0;
                     3'd7: take = (osr_cnt < pull_th);
                 endcase
                 if (arg[7:5] == 3'd2) n_x = x - 1;
@@ -233,7 +235,7 @@ module loom_sm (
                         if (stuffed) begin
                             n_rx_ones = 0; jumped = 1'b1;          // dropped; the instruction repeats
                         end else begin
-                            n_rx_ones = cb ? rx_ones + 1'b1 : 3'd0;
+                            n_rx_ones = (cb && stuff_n != 0) ? rx_ones + 1'b1 : 3'd0;
                             data = {31'd0, cb};
                             if (crc_tap_in) begin crc_go = 1'b1; crc_lsb = 1'b1; end
                             n_isr = in_right ? {cb, isr[31:1]} : {isr[30:0], cb};
@@ -278,7 +280,7 @@ module loom_sm (
                     if (!crc_tap_in) begin crc_go = 1'b1; crc_lsb = out_right; end
                     case (arg[7:5])
                         3'd0: if (coded) begin
-                            n_tx_ones = data[0] ? tx_ones + 1'b1 : 3'd0;
+                            n_tx_ones = (data[0] && stuff_n != 0) ? tx_ones + 1'b1 : 3'd0;
                             cb = nrzi_out ? (data[0] ? tx_line : !tx_line) : data[0];
                             n_tx_line = cb;
                             wr_en = (out_count != 0); wr_base = out_base; wr_cnt = 6'd1; wr_data = {31'd0, cb};
@@ -392,8 +394,9 @@ module loom_sm (
     // ---------------------------------------------------------------- registers
     always @(posedge clk) begin
         if (!rst_n || restart) begin
-            pc <= start_pc; x <= 0; y <= 0; isr <= 0; osr <= 0; isr_cnt <= 0; osr_cnt <= 6'd32;
-            crc <= crc_start; crc_on <= 1'b0; delay <= 0; div_cnt <= 0; irq_wait <= 1'b0;
+            // reset uses constants only; a restart loads the configured start PC and CRC value
+            pc <= rst_n ? start_pc : 5'd0; x <= 0; y <= 0; isr <= 0; osr <= 0; isr_cnt <= 0; osr_cnt <= 6'd32;
+            crc <= rst_n ? crc_start : 32'd0; crc_on <= 1'b0; delay <= 0; div_cnt <= 0; irq_wait <= 1'b0;
             tx_line <= 1'b1; rx_prev <= 1'b1; tx_ones <= 0; rx_ones <= 0;
         end else if (enable) begin
             div_cnt <= tick ? 16'd0 : div_cnt + 16'd1;
@@ -418,7 +421,6 @@ module loom_sm (
     // configuration ranges (formal/fv_sm.v holds the configuration constant)
     always @(*) begin
         assume (pull_th >= 1 && pull_th <= 32 && push_th >= 1 && push_th <= 32);
-        assume (out_base < 24 && set_base < 24 && in_base < 24 && ss_base < 24 && jmp_pin < 24);
         assume (crc_width <= 32);
         assume (rst_n == f_past);                 // one reset cycle, then running (matches fv_sm)
         assume (!restart);
@@ -428,7 +430,7 @@ module loom_sm (
         // counters stay in range
         assert (osr_cnt <= 32 && isr_cnt <= 32);
         assert (stuff_n == 0 || (tx_ones <= stuff_n && rx_ones <= stuff_n));
-        assert (tx_level <= 4 && rx_level <= 4);
+        assert (tx_level <= 2 && rx_level <= 2);
         // the FIFOs are never pushed when full or read when empty
         assert (!(rx_push && rx_full));
         assert (!(tx_pop && tx_empty));

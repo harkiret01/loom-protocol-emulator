@@ -239,3 +239,30 @@ def test_full_isr_plus_32_bit_in_respects_full_fifo_rtl():
     sm = h.lm.sms[0]
     assert len(sm.rxf) == 2 and sm.stalls > 10 and not h.lm.irq & 1
     h.compare()
+
+
+@pytest.mark.parametrize("in_right", [True, False])
+def test_crc_in_tap_narrow_shifts_rtl(in_right):
+    """CRC fed by IN with 3-bit shifts, both shift directions: RTL vs model, and model vs a plain LFSR."""
+    h = Harness()
+    p = assemble("""
+        set crc, 1
+        set y, 9
+    loop:
+        in x, 3
+        mov x, ~x
+        jmp y-- loop
+        irq wait 0
+    """)
+    h.load(p)
+    h.configure(0, p, crc_width=16, crc_poly=0xA001, crc_init_ones=True, crc_tap="in", in_shift_right=in_right)
+    h.run(80, None)
+    crc, x = 0xFFFF, 0
+    for _ in range(10):                       # the same bits, by hand
+        bits = [(x >> i) & 1 for i in range(3)]
+        for b in (bits if in_right else bits[::-1]):
+            fb = (crc ^ b) & 1
+            crc = (crc >> 1) ^ (0xA001 if fb else 0)
+        x = ~x & 0xFFFFFFFF
+    assert h.lm.sms[0].crc == crc
+    h.compare()

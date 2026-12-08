@@ -4,7 +4,7 @@ Loom is a small protocol engine for Tiny Tapeout (IHP 130 nm, up to 8×4 tiles).
 
 The execution model follows the Raspberry Pi RP2040's PIO, which is proven and easy to explain. Loom adds four things to it:
 
-1. **A CRC unit in the shifter path.** A 32-bit reflected LFSR: any CRC up to 32 bits. Reflected CRCs (Ethernet, USB) take the polynomial in reflected form. MSB-first CRCs take the bit-reversed polynomial, are fed MSB first, and are read back bit-reversed (`mov x, ::crc`). It is fed by the bits that OUT or IN shift (shifts of 1–8 bits; wider shifts bypass it), so a program gets CRC-32 (Ethernet), CRC-16 (USB data) or CRC-5 (USB tokens) at no instruction cost. `set crc, n` starts and stops it; `mov x, crc` reads it.
+1. **A CRC unit in the shifter path.** A 32-bit reflected LFSR for any CRC up to 32 bits whose initial value is zero or all ones. That covers CRC-32, CRC-16/USB, CCITT-FALSE, XMODEM, CRC-5/USB and CRC-8/SMBUS; CRCs with other initial values, such as AUG-CCITT's 0x1D0F, are not supported. Reflected CRCs (Ethernet, USB) take the polynomial in reflected form. MSB-first CRCs take the bit-reversed polynomial and are fed MSB first; the result is read bit-reversed. `mov x, ::crc` leaves a w-bit result in bits 31..32−w. It is fed by the bits that OUT or IN shift (shifts of 1–8 bits; wider shifts bypass it), so a program gets CRC-32 (Ethernet), CRC-16 (USB data) or CRC-5 (USB tokens) at no instruction cost. `set crc, n` starts and stops it; `mov x, crc` reads it.
 2. **`wait match`:** wait until a masked group of input pins equals a pattern in one instruction (bus idle, sync patterns, SE0 on USB).
 3. **`mov x, status`:** both FIFO levels in one read, so a program can make flow-control decisions.
 4. **A line coder** on 1-bit `out pins` / `in pins`:
@@ -43,7 +43,7 @@ Shared state: 8 IRQ flags, the pin output latches and the pin direction latches.
 [ opcode][side|delay][    operands    ]
 ```
 
-`.side_set N [opt] [pindirs]` gives the top bits of the 5-bit field to side-set: N value bits, plus an enable bit with `opt`. The remaining bits are the delay (0 to 2^k − 1).
+`.side_set N [opt] [pindirs]` (N + opt ≤ 5) gives the top bits of the 5-bit field to side-set: N value bits, plus an enable bit with `opt`. The remaining bits are the delay (0 to 2^k − 1).
 
 | Op | Mnemonic | Operand bits 7..0 | Meaning |
 |---|---|---|---|
@@ -69,7 +69,7 @@ Shared state: 8 IRQ flags, the pin output latches and the pin direction latches.
 | `match_mask`, `match_value` | `wait match` |
 | `wrap_target`, `wrap`, side-set setup | From the assembled program |
 
-## RTL register map (`rtl/loom_core.v`)
+## RTL register map (`src/loom_core.v`)
 
 | Address | Register |
 |---|---|
@@ -82,14 +82,26 @@ Shared state: 8 IRQ flags, the pin output latches and the pin direction latches.
 
 **Field layouts:**
 - **PINCTRL:** out_base[4:0], out_count[9:5], set_base[14:10], set_count[19:15], in_base[24:20], sideset_base[29:25].
-- **EXECCTRL:** jmp_pin[4:0], wrap_target[9:5], wrap[14:10], sideset_bits[16:15], sideset_opt[17], sideset_pindirs[18], start_pc[23:19].
+- **EXECCTRL:** jmp_pin[4:0], wrap_target[9:5], wrap[14:10], sideset_bits[17:15], sideset_opt[18], sideset_pindirs[19], start_pc[24:20].
 - **SHIFTCTRL:** out_right[0], in_right[1], autopull[2], autopush[3], pull_thresh[9:4], push_thresh[15:10], crc_init_ones[16], crc_tap_in[17], crc_width[23:18], nrzi_out[24], nrzi_in[25], stuff_n[28:26].
 
-**Same-cycle conflicts:** when two SMs write the same pin in one cycle, the higher-numbered SM wins. For IRQ flags, a set wins over a clear. Every SM sees pins and IRQ flags as they were at the start of the cycle.
+**Same-cycle conflicts:**
+- When two SMs write the same pin in one cycle, the higher-numbered SM wins.
+- Within one SM, the instruction's own pin write wins over its side-set.
+- For IRQ flags, a set wins over a clear.
+- Every SM sees pins and IRQ flags as they were at the start of the cycle.
+- A host write to a full TX FIFO is refused, even if the SM reads from that FIFO in the same cycle.
 
-## Host port (to decide for the Tiny Tapeout wrapper)
+**Pin bases** (out, set, in, side-set) may be 0–31; pin numbers wrap modulo 24. A `jmp_pin` of 24 or more reads as 0.
 
-On the Tiny Tapeout board the host is the RP2040. A proposed SPI target on `ui_in[3:0]` (SCK, CS, MOSI) and `uo_out[7]` (MISO) would carry register writes, instruction-memory writes, FIFO push/pop and enable bits. That leaves `ui_in[7:4]`, `uo_out[6:0]` and all eight `uio` pins for protocols.
+**Restart** (CTRL bit 1):
+- clears the SM's registers and FIFOs, and loads start_pc and the CRC initial value;
+- an instruction issuing in that cycle is discarded, so it has no effect on pins or IRQs.
+- After power-on reset, PC and CRC are 0 until the first restart.
+
+## Host port
+
+An SPI target (mode 0, SCK ≤ clk/8) on `ui_in[0]` SCK, `ui_in[1]` CS_N, `ui_in[2]` MOSI and `uo_out[7]` MISO. That leaves `ui_in[7:3]`, `uo_out[6:0]` and all eight `uio` pins for protocols. Frames are described in `docs/info.md`.
 
 ## Size
 

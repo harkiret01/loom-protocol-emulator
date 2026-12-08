@@ -4,7 +4,7 @@ from .model import SMConfig
 
 IMEM = 0x00
 SM_BASE = 0x20
-CTRL, CLKDIV, PINCTRL, EXECCTRL, SHIFTCTRL, CRC_POLY, CRC_INIT, MATCH_MASK, MATCH_VALUE, TXF, RXF, STATUS = range(12)
+CTRL, CLKDIV, PINCTRL, EXECCTRL, SHIFTCTRL, CRC_POLY, RESERVED6, MATCH_MASK, MATCH_VALUE, TXF, RXF, STATUS = range(12)
 PIN_OUT, PIN_OE, IRQ, LEVEL, GO = 0x40, 0x41, 0x42, 0x43, 0x44
 CMD_WRITE, CMD_READ = 0x80, 0x00
 
@@ -16,8 +16,8 @@ def sm_reg(n, r):
 def pack_cfg(c, start_pc):
     pinctrl = (c.out_base | c.out_count << 5 | c.set_base << 10 | c.set_count << 15
                | c.in_base << 20 | c.sideset_base << 25)
-    execctrl = (c.jmp_pin | c.wrap_target << 5 | c.wrap << 10 | c.sideset_bits << 15 | c.sideset_opt << 17
-                | c.sideset_pindirs << 18 | start_pc << 19)
+    execctrl = (c.jmp_pin | c.wrap_target << 5 | c.wrap << 10 | c.sideset_bits << 15 | c.sideset_opt << 18
+                | c.sideset_pindirs << 19 | start_pc << 20)
     shiftctrl = (c.out_shift_right | c.in_shift_right << 1 | c.autopull << 2 | c.autopush << 3
                  | (c.pull_thresh & 63) << 4 | (c.push_thresh & 63) << 10 | c.crc_init_ones << 16
                  | (c.crc_tap == "in") << 17 | c.crc_width << 18 | c.nrzi_out << 24 | c.nrzi_in << 25

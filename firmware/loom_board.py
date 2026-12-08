@@ -72,8 +72,8 @@ class Loom:
         pinctrl = (c["out_base"] | c["out_count"] << 5 | c["set_base"] << 10 | c["set_count"] << 15
                    | c["in_base"] << 20 | c["sideset_base"] << 25)
         execctrl = (c["jmp_pin"] | (offset + prog["wrap_target"]) << 5 | (offset + prog["wrap"]) << 10
-                    | prog["sideset_bits"] << 15 | int(prog["sideset_opt"]) << 17
-                    | int(prog["sideset_pindirs"]) << 18 | (offset if start is None else start) << 19)
+                    | prog["sideset_bits"] << 15 | int(prog["sideset_opt"]) << 18
+                    | int(prog["sideset_pindirs"]) << 19 | (offset if start is None else start) << 20)
         shiftctrl = (int(c["out_shift_right"]) | int(c["in_shift_right"]) << 1 | int(c["autopull"]) << 2
                      | int(c["autopush"]) << 3 | (c["pull_thresh"] & 63) << 4 | (c["push_thresh"] & 63) << 10
                      | int(c["crc_init_ones"]) << 16 | int(c["crc_tap_in"]) << 17 | c["crc_width"] << 18

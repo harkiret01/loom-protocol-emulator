@@ -12,7 +12,7 @@ M32 = 0xFFFFFFFF
 
 
 def crc_start(c):
-    return ((1 << c.crc_width) - 1) if (c.crc_init_ones and c.crc_width) else 0
+    return ((1 << min(c.crc_width, 32)) - 1) if (c.crc_init_ones and c.crc_width) else 0
 
 
 def bitrev32(v):
@@ -198,6 +198,8 @@ class Loom:
     def _crc_feed(self, sm, data, n, lsb_first):
         if not (sm.crc_on and sm.cfg.crc_width) or n > 8:
             return                     # the CRC unit takes shifts of 1-8 bits per instruction
+        b = f"crc.{sm.cfg.crc_tap}.{'lsb' if lsb_first else 'msb'}.{'8' if n == 8 else 'lt8'}"
+        self.coverage[b] = self.coverage.get(b, 0) + 1
         poly = sm.cfg.crc_poly & M32
         order = range(n) if lsb_first else range(n - 1, -1, -1)
         for i in order:                       # one LFSR step per bit, shifting right (reflected form)
@@ -275,7 +277,7 @@ class Loom:
                     jumped = True
                     self.coverage["coder.rx_stuff"] = self.coverage.get("coder.rx_stuff", 0) + 1
                 else:
-                    sm.rx_ones = sm.rx_ones + 1 if b else 0
+                    sm.rx_ones = sm.rx_ones + 1 if (b and c.stuff_n) else 0
                     if c.crc_tap == "in":
                         self._crc_feed(sm, b, 1, True)
                     sm.isr = ((sm.isr >> 1) | (b << 31)) if c.in_shift_right else ((sm.isr << 1) | b) & M32
@@ -328,7 +330,7 @@ class Loom:
                 if c.crc_tap == "out":
                     self._crc_feed(sm, data, n, c.out_shift_right)
                 if dst == 0 and n == 1 and (c.nrzi_out or c.stuff_n):
-                    sm.tx_ones = sm.tx_ones + 1 if data else 0
+                    sm.tx_ones = sm.tx_ones + 1 if (data and c.stuff_n) else 0
                     v = (sm.tx_line if data else 1 - sm.tx_line) if c.nrzi_out else data
                     sm.tx_line = v
                     self._write(c.out_base, min(1, c.out_count), v)

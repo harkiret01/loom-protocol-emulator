@@ -38,7 +38,7 @@ module loom_core #(parameter N_SM = 2) (
     reg        rst_req [0:N_SM-1];
     reg [15:0] clkdiv  [0:N_SM-1];
     reg [29:0] pinctrl [0:N_SM-1];
-    reg [23:0] execctrl[0:N_SM-1];
+    reg [24:0] execctrl[0:N_SM-1];
     reg [28:0] shiftctrl[0:N_SM-1];
     reg [31:0] crcpoly [0:N_SM-1];
     reg [23:0] mmask   [0:N_SM-1];
@@ -91,7 +91,7 @@ module loom_core #(parameter N_SM = 2) (
         if (!rst_n) begin
             pin_out <= 0; pin_oe <= 0; irq <= 0;
             for (j = 0; j < N_SM; j = j + 1) begin
-                en[j] <= 0; rst_req[j] <= 0; clkdiv[j] <= 1; pinctrl[j] <= 0; execctrl[j] <= 24'h007C00;
+                en[j] <= 0; rst_req[j] <= 0; clkdiv[j] <= 1; pinctrl[j] <= 0; execctrl[j] <= 25'h0007C00;
                 shiftctrl[j] <= 29'h0008203; crcpoly[j] <= 0; mmask[j] <= 0; mval[j] <= 0;
             end
         end else begin
@@ -106,7 +106,7 @@ module loom_core #(parameter N_SM = 2) (
                         4'd0: begin en[sel] <= wdata[0]; rst_req[sel] <= wdata[1]; end
                         4'd1: clkdiv[sel]    <= wdata[15:0];
                         4'd2: pinctrl[sel]   <= wdata[29:0];
-                        4'd3: execctrl[sel]  <= wdata[23:0];
+                        4'd3: execctrl[sel]  <= wdata[24:0];
                         4'd4: shiftctrl[sel] <= wdata[28:0];
                         4'd5: crcpoly[sel]   <= wdata;
                         4'd7: mmask[sel]     <= wdata[23:0];

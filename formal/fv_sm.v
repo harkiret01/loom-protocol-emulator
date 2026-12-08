@@ -3,7 +3,7 @@
 module fv_sm (input wire clk);
     (* anyconst *) reg [15:0] clkdiv;
     (* anyconst *) reg [29:0] pinctrl;
-    (* anyconst *) reg [23:0] execctrl;
+    (* anyconst *) reg [24:0] execctrl;
     (* anyconst *) reg [28:0] shiftctrl;
     (* anyconst *) reg [31:0] crc_poly;
     (* anyconst *) reg [23:0] match_mask, match_value;
