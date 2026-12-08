@@ -14,7 +14,7 @@ You build Loom, a programmable protocol engine for Tiny Tapeout (IHP 130 nm, 8x4
 1. Write down in one paragraph what changes and why (put it in the commit message).
 2. Update `docs/ISA.md`, then `loom/model.py`, then the RTL, then the assembler/programs.
 3. Add or update tests that would fail without the change: model tests in `tests/`, RTL comparisons in `tb/test_rtl.py`, chip-level tests in `test/test.py` if pins or the host port change. New instruction variants need new bins in `loom/coverage.py`.
-4. Run `python3 scripts/check_all.py --fuzz 100 --out /tmp/check.json`. Fix until it exits 0.
+4. Run `python3 scripts/check_all.py --fuzz 100 --out /tmp/check.json` and `sh formal/run.sh`. Fix until both pass. When you fix a bug, add it as a mutant to `scripts/mutation_check.py`, and check that `python3 scripts/mutation_check.py` reports it CAUGHT.
 5. Commit, then ask **loom-reviewer** and **ppa-watchdog** to review that commit. Do not push or record PPA until both return APPROVE. If either rejects, fix and repeat from step 4.
 6. After both approvals: `python3 scripts/record_ppa.py /tmp/check.json "<one-line note>"`, commit that, push.
 

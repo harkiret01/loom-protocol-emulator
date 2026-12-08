@@ -51,6 +51,7 @@ class SMConfig:
     sideset_pindirs: bool = False
     wrap_target: int = 0
     wrap: int = 31
+    start_pc: int = 0               # where a restart puts the PC
 
 
 @dataclass
@@ -73,6 +74,7 @@ class SM:
     tx_ones: int = 0
     rx_prev: int = 1
     rx_ones: int = 0
+    restart_pending: bool = False
     txf: deque = field(default_factory=deque)   # host -> engine
     rxf: deque = field(default_factory=deque)   # engine -> host
     stalls: int = 0
@@ -111,9 +113,23 @@ class Loom:
         sm.cfg.sideset_pindirs = prog.sideset_pindirs
         sm.cfg.wrap_target = offset + prog.wrap_target
         sm.cfg.wrap = offset + prog.wrap
+        sm.cfg.start_pc = offset
         sm.pc = offset
         sm.crc = crc_start(sm.cfg)
         return sm
+
+    def restart(self, n):
+        """Host restart (CTRL bit 1). It takes effect at the next clock: that clock runs no instruction
+        of this SM; its registers and FIFOs are cleared and the PC goes to start_pc."""
+        self.sms[n].restart_pending = True
+
+    def _do_restart(self, sm):
+        sm.restart_pending = False
+        sm.pc, sm.x, sm.y, sm.isr, sm.osr, sm.isr_cnt, sm.osr_cnt = sm.cfg.start_pc, 0, 0, 0, 0, 0, 32
+        sm.crc, sm.crc_on, sm.delay, sm.div_cnt, sm.irq_wait = crc_start(sm.cfg), False, 0, 0, False
+        sm.tx_line, sm.rx_prev, sm.tx_ones, sm.rx_ones = 1, 1, 0, 0
+        sm.txf.clear()
+        sm.rxf.clear()
 
     def set_pins(self, mask, value, dirs=None):
         """Host writes pin output latches (and optionally directions) directly."""
@@ -174,7 +190,10 @@ class Loom:
         lv_in = self.level
         self.irq_snap, self.irq_set, self.irq_clr = self.irq, 0, 0
         for sm in self.sms:
-            self._step_sm(sm, lv_in)
+            if sm.restart_pending:
+                self._do_restart(sm)
+            else:
+                self._step_sm(sm, lv_in)
         self.irq = (self.irq & ~self.irq_clr | self.irq_set) & 0xFF
         self.level = self._resolve()
         for d in self.devices:

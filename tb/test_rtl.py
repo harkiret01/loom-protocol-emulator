@@ -266,3 +266,89 @@ def test_crc_in_tap_narrow_shifts_rtl(in_right):
         x = ~x & 0xFFFFFFFF
     assert h.lm.sms[0].crc == crc
     h.compare()
+
+
+@pytest.mark.parametrize("at", [3, 4, 5, 6, 9])
+def test_restart_discards_the_issuing_instruction_rtl(at):
+    """A host restart landing while pin and IRQ writes issue: the restart clock runs no instruction."""
+    h = Harness()
+    p = assemble("""
+        set pins, 1
+        set pins, 0
+        irq 4
+        irq clear 4
+        set pins, 3
+        jmp 0
+    """)
+    h.load(p)
+    h.configure(0, p, set_base=16, set_count=2)
+    h.set_pins(3 << 16, 0, dirs=3 << 16)
+    h.run(16, lambda j, lm: ("ctrl", 0, 3) if j == at else None)
+    h.compare()
+
+
+@pytest.mark.parametrize("base", [24, 25, 26, 31])
+def test_pin_write_bases_wrap_mod_24_rtl(base):
+    """OUT, SET and side-set with bases of 24 or more write the pins (base + i) mod 24."""
+    h = Harness()
+    p = assemble("""
+    .side_set 2 opt
+        mov osr, ~null
+        out pins, 24
+        set pins, 21
+        nop side 2
+        mov osr, null
+        out pins, 24   side 1
+        irq wait 0
+    """)
+    h.load(p)
+    h.configure(0, p, out_base=base, out_count=24, set_base=(base + 3) % 32, set_count=5, sideset_base=base ^ 7)
+    h.set_pins(0xFFFFFF, 0, dirs=0xFF0000)
+    h.run(12, None)
+    h.compare()
+
+
+def test_stuffing_counter_starts_at_zero_when_turned_on_rtl():
+    """With stuffing off the ones counter stays 0; turning stuffing on mid-stream (no restart) then
+    stuffs only after six new ones."""
+    h = Harness()
+    p = program("nrzi_tx")
+    h.load(p)
+    h.configure(0, p, out_base=16, autopull=True, pull_thresh=8, nrzi_out=True, stuff_n=0)
+    h.set_pins(1 << 16, 1 << 16, dirs=1 << 16)
+    from loom.regs import pack_cfg
+    sc = pack_cfg(h.lm.sms[0].cfg, 0)[2] | (6 << 26)
+    words = [0xFF, 0xFF, 0xFF, 0xFF]
+
+    def host(j, lm):
+        if j == 37:
+            return ("shiftctrl", 0, sc)
+        if words and len(lm.sms[0].txf) < 2 and j != 36:
+            return ("put", 0, words.pop(0))
+    h.run(8 * 40, host)
+    h.compare()
+
+
+@pytest.mark.parametrize("tap", ["out", "in"])
+@pytest.mark.parametrize("right", [True, False])
+@pytest.mark.parametrize("width", range(1, 9))
+def test_crc_every_shift_width_rtl(tap, right, width):
+    """Every CRC shift width 1-8, both directions, both taps, on the RTL."""
+    h = Harness()
+    src = "out null" if tap == "out" else "in osr"
+    p = assemble(f"""
+        mov osr, ~null
+        set crc, 1
+        set y, 5
+    loop:
+        mov osr, ~osr
+        {src}, {width}
+        jmp y-- loop
+        irq wait 0
+    """)
+    h.load(p)
+    h.configure(0, p, crc_width=16, crc_poly=0xA001, crc_init_ones=True, crc_tap=tap,
+                out_shift_right=right, in_shift_right=right)
+    h.run(30, None)
+    assert h.lm.sms[0].crc not in (0, 0xFFFF)
+    h.compare()

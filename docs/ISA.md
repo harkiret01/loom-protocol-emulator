@@ -10,6 +10,7 @@ The execution model follows the Raspberry Pi RP2040's PIO, which is proven and e
 4. **A line coder** on 1-bit `out pins` / `in pins`:
    - NRZI encode and decode: a 0 toggles the line and a 1 keeps it, as in USB.
    - Bit stuffing: after n ones, TX inserts a 0 and RX drops one bit. A stuffed bit takes the full time of a normal bit: the instruction runs, including its delay, but consumes or produces no data and repeats.
+   - The ones counters count only while stuffing is on (stuff_n ≠ 0), so turning stuffing on later starts from zero.
    - Together with the CRC unit (which sees only the data bits), this makes USB-style links firmware programs (`programs/nrzi_tx.loom`, `programs/nrzi_rx.loom`).
 
 ## Machine state

@@ -25,6 +25,15 @@ def pack_cfg(c, start_pc):
     return pinctrl, execctrl, shiftctrl
 
 
+def apply_shiftctrl(c, v):
+    """Set the SHIFTCTRL fields of an SMConfig from a register value (what a host write does)."""
+    c.out_shift_right, c.in_shift_right = bool(v & 1), bool(v >> 1 & 1)
+    c.autopull, c.autopush = bool(v >> 2 & 1), bool(v >> 3 & 1)
+    c.pull_thresh, c.push_thresh = v >> 4 & 63, v >> 10 & 63
+    c.crc_init_ones, c.crc_tap, c.crc_width = bool(v >> 16 & 1), "in" if v >> 17 & 1 else "out", v >> 18 & 63
+    c.nrzi_out, c.nrzi_in, c.stuff_n = bool(v >> 24 & 1), bool(v >> 25 & 1), v >> 26 & 7
+
+
 def config_for(prog, offset=0, **kw):
     c = SMConfig(**kw)
     c.sideset_bits, c.sideset_opt, c.sideset_pindirs = prog.sideset_bits, prog.sideset_opt, prog.sideset_pindirs

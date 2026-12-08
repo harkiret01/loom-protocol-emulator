@@ -48,6 +48,7 @@ class Harness:
                      (7, c.match_mask), (8, c.match_value), (0, 2)]:
             self._bus(base + k, v)
         self.lm.sms[n].pc = start_pc
+        self.lm.sms[n].cfg.start_pc = start_pc
         from loom.model import crc_start
         self.lm.sms[n].crc = crc_start(c)
 
@@ -87,6 +88,16 @@ class Harness:
             elif op and op[0] == "get":
                 self.reads.append(lm.get(op[1]))
                 line = [ext, 0, 1, 0x20 + 0x10 * op[1] + 10, 0]
+            elif op and op[0] == "ctrl":                # CTRL write: bit 0 enable, bit 1 restart
+                n, v = op[1], op[2]
+                lm.sms[n].enabled = bool(v & 1)
+                if v & 2:
+                    lm.restart(n)
+                line = [ext, 1, 0, 0x20 + 0x10 * n, v]
+            elif op and op[0] == "shiftctrl":           # SHIFTCTRL write while running
+                from loom.regs import apply_shiftctrl
+                apply_shiftctrl(lm.sms[op[1]].cfg, op[2])
+                line = [ext, 1, 0, 0x20 + 0x10 * op[1] + 4, op[2]]
             self.lines.append(tuple(line))
             self.model_states.append(self.snapshot())
 

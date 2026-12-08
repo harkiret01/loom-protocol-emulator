@@ -1,0 +1,46 @@
+#!/usr/bin/env python3
+"""Mutation check: re-introduce each bug the review found, one at a time, and require that the tests
+catch it. Proves the regression tests bite. Restores the RTL afterwards (also on error).
+Exit 0 if every mutant is caught."""
+import os
+import shutil
+import subprocess
+import sys
+
+ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+SM = os.path.join(ROOT, "src", "loom_sm.v")
+MUTANTS = [  # (name, correct text, buggy text, tests that must catch it)
+    ("counter overflow (formal)", "({1'b0, isr_cnt} + {1'b0, cnt} >= {1'b0, push_th})", "(isr_cnt + cnt >= push_th)", "full_isr"),
+    ("CRC MSB-first 8-bit index", "b = lsb_first ? data[i] : data[k[2:0]];", "b = lsb_first ? data[i] : data[n[2:0] - 1 - i];", "every_shift or crc_8bit"),
+    ("restart discards instruction", "issue = tick && (delay == 5'd0) && !restart;", "issue = tick && (delay == 5'd0);", "restart"),
+    ("pin write base mod 24", "rm = {m, m} << ((base >= 5'd24) ? base - 5'd24 : base);", "rm = {m, m} << base;", "bases_wrap"),
+    ("pin read base mod 24", "r = {lv, lv} >> ((base >= 5'd24) ? base - 5'd24 : base);", "r = {lv, lv} >> base;", "in_base_wraps"),
+    ("stuffing counter only when on", "n_tx_ones = (data[0] && stuff_n != 0) ? tx_ones + 1'b1 : 3'd0;", "n_tx_ones = data[0] ? tx_ones + 1'b1 : 3'd0;", "stuffing_counter"),
+]
+
+
+def main():
+    good = open(SM).read()
+    backup = SM + ".mutation_backup"
+    shutil.copy(SM, backup)
+    ok = True
+    try:
+        for name, right, wrong, k in MUTANTS:
+            if right not in good:
+                print(f"SKIP  {name}: correct text not found (RTL changed; update this script)")
+                ok = False
+                continue
+            open(SM, "w").write(good.replace(right, wrong, 1))
+            r = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "tb", "-k", k],
+                               cwd=ROOT, capture_output=True, text=True)
+            caught = r.returncode != 0
+            ok &= caught
+            print(f"{'CAUGHT' if caught else 'MISSED'}  {name}: {r.stdout.strip().splitlines()[-1]}")
+    finally:
+        shutil.copy(backup, SM)
+        os.remove(backup)
+    sys.exit(0 if ok else 1)
+
+
+if __name__ == "__main__":
+    main()
