@@ -17,6 +17,13 @@
   "//": "in ~20% of tiles, which slowed post-route timing. 35% spreads them over the die.",
   "PL_TARGET_DENSITY_PCT": 35,
 
+  "//": "Loom: the slow corner failed after routing because fanout buffers inserted before placement",
+  "//": "(buf_1 driving ~0.2 pF of routed wire, 1-1.7 ns each) were never resized with real wire loads.",
+  "//": "Repair slew/cap and timing again after global routing, and buffer long wires.",
+  "RUN_POST_GRT_DESIGN_REPAIR": 1,
+  "RUN_POST_GRT_RESIZER_TIMING": 1,
+  "DESIGN_REPAIR_MAX_WIRE_LENGTH": 400,
+
   "//": "CLOCK_PERIOD - Increase this in case you are getting setup time violations.",
   "//": "The value is in nanoseconds, so 20ns == 50MHz.",
   "CLOCK_PERIOD": 16.6,
