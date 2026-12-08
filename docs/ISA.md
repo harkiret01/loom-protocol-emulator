@@ -1,0 +1,79 @@
+# Loom instruction set and architecture (v0 draft)
+
+Loom is a small protocol engine for Tiny Tapeout (IHP 130 nm, up to 8×4 tiles). It has a few tiny state machines (SMs) that run timing-exact programs on the chip's pins. Each instruction takes exactly one cycle plus an optional delay. Firmware, not hardware, defines the protocol: UART, SPI and I2C here are 2–22-instruction programs.
+
+The execution model follows the Raspberry Pi RP2040's PIO, which is proven and easy to explain. Loom adds four things to it:
+
+1. **A CRC unit in the shifter path.** Any width from 1 to 32, any polynomial, MSB-first or reflected. It is fed by the bits that OUT or IN shift, so a program gets CRC-32 (Ethernet), CRC-16 (USB data) or CRC-5 (USB tokens) at no instruction cost. `set crc, n` starts and stops it; `mov x, crc` reads it.
+2. **`wait match`:** wait until a masked group of input pins equals a pattern in one instruction (bus idle, sync patterns, SE0 on USB).
+3. **`mov x, status`:** both FIFO levels in one read, so a program can make flow-control decisions.
+4. **Planned, not yet in the model:** a per-SM line coder (NRZI, Manchester, bit stuffing) between OUT/IN and the pins. Together with the CRC unit, that makes low-speed USB and 10BASE-T feasible at a 60 MHz clock.
+
+## Machine state
+
+| Per state machine | Width | Notes |
+|---|---|---|
+| PC | 5 | Into a 32-word instruction memory shared by all SMs |
+| X, Y | 32 | Scratch; `jmp x--`/`y--` loop counters |
+| OSR + count | 32 + 6 | Output shift register, filled from the TX FIFO |
+| ISR + count | 32 + 6 | Input shift register, emptied to the RX FIFO |
+| CRC | ≤ 32 | Plus an enable bit |
+| TX FIFO, RX FIFO | 4 × 32 each | Host ↔ engine |
+| Delay counter, clock divider | 3–5, 16 | |
+
+Shared state: 8 IRQ flags, the pin output latches and the pin direction latches. The last writer wins.
+
+**Pins:** 24 in one numbering. 0–7 are `ui_in` (input only), 8–15 are `uo_out` (output only) and 16–23 are `uio` (bidirectional). Undriven pins read 1 (pull-up). Open-drain buses keep the output latch at 0 and switch the direction bit.
+
+## Timing rules
+
+- A state machine advances once every `clkdiv` system clocks.
+- An instruction that completes takes one cycle, then idles for its delay field.
+- An instruction that **stalls** (WAIT not satisfied, blocking PULL on an empty FIFO, blocking PUSH on a full FIFO, autopull/autopush that can't proceed, `irq wait`) is retried every cycle. Its delay starts only once it completes.
+- **Side-set** is applied as soon as the instruction issues, including on every cycle it stalls. That is what holds SCK low or a UART line high while a program waits for data.
+- After the instruction at `wrap`, the PC goes to `wrap_target` at no cost. Jumps and `out pc`/`mov pc` take effect on the next cycle.
+
+## Encoding (16 bits)
+
+```
+ 15   13 12        8 7                0
+[ opcode][side|delay][    operands    ]
+```
+
+`.side_set N [opt] [pindirs]` gives the top bits of the 5-bit field to side-set: N value bits, plus an enable bit with `opt`. The remaining bits are the delay (0 to 2^k − 1).
+
+| Op | Mnemonic | Operand bits 7..0 | Meaning |
+|---|---|---|---|
+| 000 | `jmp [cond] target` | cond[7:5] addr[4:0] | cond: always, `!x`, `x--`, `!y`, `y--`, `x!=y`, `pin` (jmp_pin high), `!osre` (OSR not empty). `x--`/`y--` test for nonzero, then decrement. |
+| 001 | `wait pol src n` / `wait match` | pol[7] src[6:5] n[4:0] | src: `gpio` (absolute pin), `pin` (in_base + n), `irq` (flag n; cleared when waiting for 1), `match` ((pins » in_base) & mask == value) |
+| 010 | `in src, bits` | src[7:5] count[4:0] | src: `pins`, `x`, `y`, `null`, `crc`, `isr`, `osr`; count 0 means 32. Autopush when the threshold is reached; stalls if the RX FIFO is full. |
+| 011 | `out dst, bits` | dst[7:5] count[4:0] | dst: `pins`, `x`, `y`, `null`, `pindirs`, `pc`, `isr`. Autopull refills first when the threshold is reached, and stalls if the TX FIFO is empty. |
+| 100 | `push [iffull] [block\|noblock]` / `pull [ifempty] [block\|noblock]` | pull[7] cond[6] block[5] | Non-blocking `pull` on an empty FIFO copies X into the OSR |
+| 101 | `mov dst, [~\|::]src` | dst[7:5] op[4:3] src[2:0] | dst: `pins`, `x`, `y`, `pindirs`, `pc`, `isr`, `osr`. op: none, invert, bit-reverse. src adds `crc` and `status` (TX level \| RX level « 4). `nop` = `mov y, y`. |
+| 110 | `irq [set\|wait\|clear] n` | clear[6] wait[5] n[2:0] | `irq wait` sets the flag and stalls until someone clears it |
+| 111 | `set dst, value` | dst[7:5] value[4:0] | dst: `pins`, `x`, `y`, `crc`, `pindirs`. `set crc, v`: bit 0 = accumulate, bit 1 = keep the current value (else reset to crc_init). |
+
+## Per-SM configuration registers
+
+| Register | Meaning |
+|---|---|
+| `clkdiv` | Integer system-clock divider |
+| `out_base/out_count`, `set_base/set_count`, `in_base`, `sideset_base`, `jmp_pin` | Pin mapping |
+| `out_shift_right`, `in_shift_right` | LSB-first (right) or MSB-first (left) |
+| `autopull`/`pull_thresh`, `autopush`/`push_thresh` | Automatic FIFO transfers at 1–32 bits |
+| `crc_width`, `crc_poly`, `crc_init`, `crc_reflect`, `crc_tap` (out/in) | CRC unit |
+| `match_mask`, `match_value` | `wait match` |
+| `wrap_target`, `wrap`, side-set setup | From the assembled program |
+
+## Host port (to decide for the RTL)
+
+On the Tiny Tapeout board the host is the RP2040. A proposed SPI target on `ui_in[3:0]` (SCK, CS, MOSI) and `uo_out[7]` (MISO) would carry register writes, instruction-memory writes, FIFO push/pop and enable bits. That leaves `ui_in[7:4]`, `uo_out[6:0]` and all eight `uio` pins for protocols.
+
+## Size budget (rough, 2 SMs)
+
+- FIFOs: 2 × 2 × 4 × 32 = 512 flip-flops.
+- Shift registers, X/Y, CRC: 2 × 192 = 384.
+- Instruction memory: 32 × 16 = 512 (latches would halve that).
+- Configuration: about 150 per SM.
+
+That's about 1,700 storage bits plus decode, well within 32 tiles. If space runs short, reduce the FIFO depth to 2 first.

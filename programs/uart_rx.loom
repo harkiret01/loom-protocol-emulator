@@ -1,0 +1,15 @@
+.program uart_rx
+; 8N1 UART receiver. One bit = 8 instruction cycles. IN pin 0 = RX, JMP pin = RX.
+; Each received byte is pushed to the RX FIFO in bits 31..24. IRQ 4 flags a framing error.
+start:
+    wait 0 pin 0               ; falling edge of the start bit
+    set x, 7              [10] ; 1.5 bits later: the middle of bit 0
+bitloop:
+    in pins, 1
+    jmp x-- bitloop       [6]
+    jmp pin good_stop          ; stop bit must be high
+    irq 4                      ; framing error
+    wait 1 pin 0               ; wait for the line to go idle again
+    jmp start
+good_stop:
+    push

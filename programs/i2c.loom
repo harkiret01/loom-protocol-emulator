@@ -1,0 +1,38 @@
+.program i2c
+; I2C controller (open drain). SDA = IN/OUT/SET pin 0, SCL = IN pin 1 = side-set pin.
+; Pins drive only low: the output latch holds 0 and the direction bit decides
+; between "pull low" (1) and "release" (0). Side-set 1 pulls SCL low.
+; Command word, MSB first: bits 31..27 = address of the routine to run (start,
+; rstart, stop or byte); for "byte", bits 26..18 are the nine bits to put on SDA,
+; inverted (1 = pull low). Send 0xFF + ACK=0 as "1" bits to read a byte.
+; Each byte pushes the nine bits seen on SDA (8 data bits + ACK) to the RX FIFO.
+; SCL is checked after every release, so targets can stretch the clock.
+.side_set 1 opt pindirs
+cmd:
+    pull
+    out pc, 5
+start:
+    set pindirs, 1        [7]  ; SDA low while SCL is high
+    nop           side 1  [7]  ; then SCL low
+    jmp cmd
+rstart:
+    set pindirs, 0        [7]  ; release SDA while SCL is low
+    nop           side 0  [7]  ; release SCL
+    wait 1 pin 1               ; until SCL is really high
+    jmp start
+stop:
+    set pindirs, 1        [7]  ; SDA low while SCL is low
+    nop           side 0  [7]  ; release SCL
+    wait 1 pin 1          [7]
+    set pindirs, 0        [7]  ; release SDA while SCL is high: STOP
+    jmp cmd
+byte:
+    set x, 8
+bit:
+    out pindirs, 1        [3]  ; drive the bit while SCL is low
+    nop           side 0  [3]  ; release SCL
+    wait 1 pin 1          [3]  ; clock stretching: wait for SCL high
+    in pins, 1            [3]  ; sample SDA in the high phase
+    jmp x-- bit   side 1  [3]  ; SCL low
+    push
+    jmp cmd

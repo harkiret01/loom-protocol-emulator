@@ -1,0 +1,380 @@
+"""Cycle-accurate reference model of the Loom protocol engine.
+
+The RTL is checked against this model, so every rule here is part of the spec
+(docs/ISA.md). One call to Loom.step() is one rising edge of the system clock.
+"""
+from collections import deque
+from dataclasses import dataclass, field
+
+from . import isa
+
+M32 = 0xFFFFFFFF
+
+
+def bitrev32(v):
+    return int(f"{v & M32:032b}"[::-1], 2)
+
+
+@dataclass
+class SMConfig:
+    clkdiv: int = 1                 # instruction cycles happen every clkdiv system clocks
+    out_base: int = 16
+    out_count: int = 1
+    set_base: int = 16
+    set_count: int = 1
+    in_base: int = 16
+    sideset_base: int = 16
+    jmp_pin: int = 16
+    out_shift_right: bool = True    # True: LSB first
+    in_shift_right: bool = True
+    autopull: bool = False
+    pull_thresh: int = 32
+    autopush: bool = False
+    push_thresh: int = 32
+    crc_width: int = 0              # 0 = CRC unit off; else 1-32
+    crc_poly: int = 0               # normal form for MSB-first, reflected form when crc_reflect
+    crc_init: int = 0
+    crc_reflect: bool = False       # True: LSB-first CRC (Ethernet, USB); False: MSB-first
+    crc_tap: str = "out"            # which shifter feeds the CRC: "out", "in"
+    match_mask: int = 0             # WAIT MATCH: wait until (pins >> in_base) & mask == value
+    match_value: int = 0
+    # filled in from the program by Loom.configure()
+    sideset_bits: int = 0
+    sideset_opt: bool = False
+    sideset_pindirs: bool = False
+    wrap_target: int = 0
+    wrap: int = 31
+
+
+@dataclass
+class SM:
+    cfg: SMConfig = field(default_factory=SMConfig)
+    enabled: bool = False
+    pc: int = 0
+    x: int = 0
+    y: int = 0
+    osr: int = 0
+    osr_cnt: int = 32               # bits shifted out since the last refill (32 = empty)
+    isr: int = 0
+    isr_cnt: int = 0
+    crc: int = 0
+    crc_on: bool = False
+    delay: int = 0
+    div_cnt: int = 0
+    irq_wait: bool = False
+    txf: deque = field(default_factory=deque)   # host -> engine
+    rxf: deque = field(default_factory=deque)   # engine -> host
+    stalls: int = 0
+
+
+class Loom:
+    def __init__(self, n_sm=2):
+        self.imem = [0] * isa.IMEM_WORDS
+        self.sms = [SM() for _ in range(n_sm)]
+        self.irq = 0
+        self.pin_out = 0
+        self.pin_oe = 0
+        self.cycle = 0
+        self.devices = []
+        self.trace = []           # pin levels after each cycle
+        self.level = self._resolve()
+
+    # ---------------------------------------------------------------- host side
+    def load(self, prog, offset=0):
+        """Copy a program into instruction memory at offset, relocating jump targets."""
+        if offset + len(prog.words) > isa.IMEM_WORDS:
+            raise ValueError("program does not fit")
+        for i, w in enumerate(prog.words):
+            if w >> 13 == isa.OP_JMP:
+                w = (w & ~0x1F) | ((w + offset) & 0x1F)
+            self.imem[offset + i] = w
+        return offset
+
+    def configure(self, n, prog, offset=0, **kw):
+        sm = self.sms[n]
+        sm.cfg = SMConfig(**kw)
+        sm.cfg.sideset_bits = prog.sideset_bits
+        sm.cfg.sideset_opt = prog.sideset_opt
+        sm.cfg.sideset_pindirs = prog.sideset_pindirs
+        sm.cfg.wrap_target = offset + prog.wrap_target
+        sm.cfg.wrap = offset + prog.wrap
+        sm.pc = offset
+        sm.crc = sm.cfg.crc_init
+        return sm
+
+    def set_pins(self, mask, value, dirs=None):
+        """Host writes pin output latches (and optionally directions) directly."""
+        self.pin_out = (self.pin_out & ~mask) | (value & mask)
+        if dirs is not None:
+            self.pin_oe = (self.pin_oe & ~mask) | (dirs & mask)
+        self.level = self._resolve()
+
+    def put(self, n, word):
+        sm = self.sms[n]
+        if len(sm.txf) >= isa.FIFO_DEPTH:
+            return False
+        sm.txf.append(word & M32)
+        return True
+
+    def get(self, n):
+        sm = self.sms[n]
+        return sm.rxf.popleft() if sm.rxf else None
+
+    # ---------------------------------------------------------------- pins
+    def _resolve(self):
+        lv = 0
+        drive = {}
+        for d in self.devices:
+            for p, v in d.drive().items():
+                drive[p] = min(v, drive.get(p, 1))   # any device pulling low wins
+        for p in range(isa.NUM_PINS):
+            chip = None
+            if p in isa.OUTPUT_ONLY or (p not in isa.INPUT_ONLY and (self.pin_oe >> p) & 1):
+                chip = (self.pin_out >> p) & 1
+            dev = drive.get(p)
+            if dev == 0 or chip == 0:
+                v = 0
+            elif chip == 1 or dev == 1:
+                v = 1
+            else:
+                v = 1                                  # pull-up
+            lv |= v << p
+        return lv
+
+    def _read(self, base, n=32):
+        v = 0
+        for i in range(n):
+            v |= ((self.level >> ((base + i) % isa.NUM_PINS)) & 1) << i
+        return v
+
+    def _write(self, base, count, value, dirs=False):
+        for i in range(count):
+            p = (base + i) % isa.NUM_PINS
+            b = (value >> i) & 1
+            if dirs:
+                self.pin_oe = (self.pin_oe & ~(1 << p)) | (b << p)
+            else:
+                self.pin_out = (self.pin_out & ~(1 << p)) | (b << p)
+
+    # ---------------------------------------------------------------- run
+    def step(self):
+        lv_in = self.level
+        for sm in self.sms:
+            self._step_sm(sm, lv_in)
+        self.level = self._resolve()
+        for d in self.devices:
+            d.tick(self.cycle, self.level)
+        self.level = self._resolve()
+        self.trace.append(self.level)
+        self.cycle += 1
+
+    def run(self, cycles):
+        for _ in range(cycles):
+            self.step()
+
+    def run_until(self, cond, limit=200000):
+        for _ in range(limit):
+            if cond():
+                return True
+            self.step()
+        raise TimeoutError(f"condition not met in {limit} cycles")
+
+    # ---------------------------------------------------------------- one state machine
+    def _crc_feed(self, sm, data, n, lsb_first):
+        if not (sm.crc_on and sm.cfg.crc_width):
+            return
+        w, poly = sm.cfg.crc_width, sm.cfg.crc_poly
+        mask = (1 << w) - 1
+        order = range(n) if lsb_first else range(n - 1, -1, -1)
+        for i in order:
+            b = (data >> i) & 1
+            if sm.cfg.crc_reflect:
+                fb = (sm.crc ^ b) & 1
+                sm.crc >>= 1
+                if fb:
+                    sm.crc ^= poly
+            else:
+                fb = ((sm.crc >> (w - 1)) ^ b) & 1
+                sm.crc = (sm.crc << 1) & mask
+                if fb:
+                    sm.crc ^= poly
+            sm.crc &= mask
+
+    def _refill(self, sm):
+        sm.osr = sm.txf.popleft()
+        sm.osr_cnt = 0
+
+    def _step_sm(self, sm, lv):
+        if not sm.enabled:
+            return
+        sm.div_cnt += 1
+        if sm.div_cnt < sm.cfg.clkdiv:
+            return
+        sm.div_cnt = 0
+        if sm.delay:
+            sm.delay -= 1
+            return
+        c = sm.cfg
+        ins = self.imem[sm.pc]
+        op, fld, arg = ins >> 13, (ins >> 8) & 0x1F, ins & 0xFF
+        # side-set: applied when the instruction issues, also while it stalls
+        ssw = c.sideset_bits + (1 if c.sideset_opt else 0)
+        delay = fld & ((1 << (5 - ssw)) - 1)
+        if c.sideset_bits:
+            ss = fld >> (5 - ssw)
+            if not c.sideset_opt or (ss >> c.sideset_bits) & 1:
+                self._write(c.sideset_base, c.sideset_bits, ss & ((1 << c.sideset_bits) - 1), c.sideset_pindirs)
+        jumped = False
+        done = True
+        if op == isa.OP_JMP:
+            cond, addr = arg >> 5, arg & 0x1F
+            take = [True, sm.x == 0, sm.x != 0, sm.y == 0, sm.y != 0, sm.x != sm.y,
+                    bool((lv >> c.jmp_pin) & 1), sm.osr_cnt < c.pull_thresh][cond]
+            if cond == 2:
+                sm.x = (sm.x - 1) & M32
+            if cond == 4:
+                sm.y = (sm.y - 1) & M32
+            if take:
+                sm.pc, jumped = addr, True
+        elif op == isa.OP_WAIT:
+            pol, src, idx = arg >> 7, (arg >> 5) & 3, arg & 0x1F
+            if src == 0:
+                ok = ((lv >> idx) & 1) == pol
+            elif src == 1:
+                ok = ((lv >> ((c.in_base + idx) % isa.NUM_PINS)) & 1) == pol
+            elif src == 2:
+                ok = ((self.irq >> (idx & 7)) & 1) == pol
+                if ok and pol:
+                    self.irq &= ~(1 << (idx & 7))
+            else:
+                ok = (self._read(c.in_base) & c.match_mask) == (c.match_value & c.match_mask)
+            done = ok
+        elif op == isa.OP_IN:
+            src, n = arg >> 5, (arg & 31) or 32
+            if c.autopush and sm.isr_cnt + n >= c.push_thresh and len(sm.rxf) >= isa.FIFO_DEPTH:
+                done = False
+            else:
+                data = {0: self._read(c.in_base), 1: sm.x, 2: sm.y, 3: 0, 4: sm.crc, 6: sm.isr, 7: sm.osr}[src]
+                data &= (1 << n) - 1
+                if c.crc_tap == "in":
+                    self._crc_feed(sm, data, n, c.in_shift_right)
+                if c.in_shift_right:
+                    sm.isr = ((sm.isr >> n) | (data << (32 - n))) & M32 if n < 32 else data
+                else:
+                    sm.isr = ((sm.isr << n) | data) & M32 if n < 32 else data
+                sm.isr_cnt = min(32, sm.isr_cnt + n)
+                if c.autopush and sm.isr_cnt >= c.push_thresh:
+                    sm.rxf.append(sm.isr)
+                    sm.isr, sm.isr_cnt = 0, 0
+        elif op == isa.OP_OUT:
+            dst, n = arg >> 5, (arg & 31) or 32
+            if c.autopull and sm.osr_cnt >= c.pull_thresh:
+                if not sm.txf:
+                    done = False
+                else:
+                    self._refill(sm)
+            if done:
+                if c.out_shift_right:
+                    data = sm.osr & ((1 << n) - 1)
+                    sm.osr = (sm.osr >> n) if n < 32 else 0
+                else:
+                    data = (sm.osr >> (32 - n)) & ((1 << n) - 1)
+                    sm.osr = (sm.osr << n) & M32 if n < 32 else 0
+                sm.osr_cnt = min(32, sm.osr_cnt + n)
+                if c.crc_tap == "out":
+                    self._crc_feed(sm, data, n, c.out_shift_right)
+                if dst == 0:
+                    self._write(c.out_base, min(n, c.out_count), data)
+                elif dst == 1:
+                    sm.x = data
+                elif dst == 2:
+                    sm.y = data
+                elif dst == 4:
+                    self._write(c.out_base, min(n, c.out_count), data, dirs=True)
+                elif dst == 5:
+                    sm.pc, jumped = data & 0x1F, True
+                elif dst == 6:
+                    sm.isr, sm.isr_cnt = data, n
+                if c.autopull and sm.osr_cnt >= c.pull_thresh and sm.txf:
+                    self._refill(sm)           # background refill, as soon as data is there
+        elif op == isa.OP_PUSHPULL:
+            is_pull, cond, block = arg >> 7, (arg >> 6) & 1, (arg >> 5) & 1
+            if not is_pull:
+                if cond and sm.isr_cnt < c.push_thresh:
+                    pass
+                elif len(sm.rxf) >= isa.FIFO_DEPTH:
+                    if block:
+                        done = False
+                    else:
+                        sm.isr, sm.isr_cnt = 0, 0
+                else:
+                    sm.rxf.append(sm.isr)
+                    sm.isr, sm.isr_cnt = 0, 0
+            else:
+                if cond and sm.osr_cnt < c.pull_thresh:
+                    pass
+                elif not sm.txf:
+                    if block:
+                        done = False
+                    else:
+                        sm.osr, sm.osr_cnt = sm.x, 0
+                else:
+                    self._refill(sm)
+        elif op == isa.OP_MOV:
+            dst, mop, src = arg >> 5, (arg >> 3) & 3, arg & 7
+            v = {0: self._read(c.in_base), 1: sm.x, 2: sm.y, 3: 0, 4: sm.crc,
+                 5: len(sm.txf) | (len(sm.rxf) << 4), 6: sm.isr, 7: sm.osr}[src]
+            if mop == 1:
+                v = ~v & M32
+            elif mop == 2:
+                v = bitrev32(v)
+            if dst == 0:
+                self._write(c.out_base, c.out_count, v)
+            elif dst == 1:
+                sm.x = v
+            elif dst == 2:
+                sm.y = v
+            elif dst == 3:
+                self._write(c.out_base, c.out_count, v, dirs=True)
+            elif dst == 5:
+                sm.pc, jumped = v & 0x1F, True
+            elif dst == 6:
+                sm.isr, sm.isr_cnt = v, 0
+            elif dst == 7:
+                sm.osr, sm.osr_cnt = v, 0
+        elif op == isa.OP_IRQ:
+            clear, wait, idx = (arg >> 6) & 1, (arg >> 5) & 1, arg & 7
+            bit = 1 << idx
+            if clear:
+                self.irq &= ~bit
+            elif wait:
+                if not sm.irq_wait:
+                    self.irq |= bit
+                    sm.irq_wait = True
+                    done = False
+                elif self.irq & bit:
+                    done = False
+                else:
+                    sm.irq_wait = False
+            else:
+                self.irq |= bit
+        elif op == isa.OP_SET:
+            dst, v = arg >> 5, arg & 31
+            if dst == 0:
+                self._write(c.set_base, c.set_count, v)
+            elif dst == 1:
+                sm.x = v
+            elif dst == 2:
+                sm.y = v
+            elif dst == 3:
+                if not v & 2:                  # bit 1 = keep the current value
+                    sm.crc = c.crc_init
+                sm.crc_on = bool(v & 1)        # bit 0 = accumulate
+            elif dst == 4:
+                self._write(c.set_base, c.set_count, v, dirs=True)
+        if not done:
+            sm.stalls += 1
+            return
+        if not jumped:
+            sm.pc = c.wrap_target if sm.pc == c.wrap else (sm.pc + 1) % isa.IMEM_WORDS
+        sm.delay = delay

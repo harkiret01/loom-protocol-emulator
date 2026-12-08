@@ -1,0 +1,9 @@
+.program uart_tx
+; 8N1 UART transmitter. One bit = 8 instruction cycles (set clkdiv for the baud rate).
+; Pins: side-set and OUT both drive TX.
+.side_set 1 opt
+    pull          side 1 [7]   ; stop bit / idle high; stalls here (high) when there is nothing to send
+    set x, 7      side 0 [7]   ; start bit
+bitloop:
+    out pins, 1                ; data bit, LSB first
+    jmp x-- bitloop        [6]
