@@ -11,6 +11,10 @@ from . import isa
 M32 = 0xFFFFFFFF
 
 
+def crc_start(c):
+    return ((1 << c.crc_width) - 1) if (c.crc_init_ones and c.crc_width) else 0
+
+
 def bitrev32(v):
     return int(f"{v & M32:032b}"[::-1], 2)
 
@@ -31,10 +35,10 @@ class SMConfig:
     pull_thresh: int = 32
     autopush: bool = False
     push_thresh: int = 32
-    crc_width: int = 0              # 0 = CRC unit off; else 1-32
-    crc_poly: int = 0               # normal form for MSB-first, reflected form when crc_reflect
-    crc_init: int = 0
-    crc_reflect: bool = False       # True: LSB-first CRC (Ethernet, USB); False: MSB-first
+    crc_width: int = 0              # 0 = CRC unit off; else 1-32 (sets the initial value's width)
+    crc_poly: int = 0               # reflected (LSB-first) form, e.g. 0xEDB88320 for CRC-32;
+                                    # MSB-first CRCs use the bit-reversed polynomial (see docs/ISA.md)
+    crc_init_ones: bool = False     # initial value: all ones (crc_width bits) or zero
     crc_tap: str = "out"            # which shifter feeds the CRC: "out", "in"
     nrzi_out: bool = False          # line coder on 1-bit OUT PINS: a 0 bit toggles the line, a 1 keeps it (USB)
     nrzi_in: bool = False           # line coder on 1-bit IN PINS: bit = 1 if the line did not change
@@ -108,7 +112,7 @@ class Loom:
         sm.cfg.wrap_target = offset + prog.wrap_target
         sm.cfg.wrap = offset + prog.wrap
         sm.pc = offset
-        sm.crc = sm.cfg.crc_init
+        sm.crc = crc_start(sm.cfg)
         return sm
 
     def set_pins(self, mask, value, dirs=None):
@@ -194,22 +198,14 @@ class Loom:
     def _crc_feed(self, sm, data, n, lsb_first):
         if not (sm.crc_on and sm.cfg.crc_width) or n > 8:
             return                     # the CRC unit takes shifts of 1-8 bits per instruction
-        w, poly = sm.cfg.crc_width, sm.cfg.crc_poly
-        mask = (1 << w) - 1
+        poly = sm.cfg.crc_poly & M32
         order = range(n) if lsb_first else range(n - 1, -1, -1)
-        for i in order:
+        for i in order:                       # one LFSR step per bit, shifting right (reflected form)
             b = (data >> i) & 1
-            if sm.cfg.crc_reflect:
-                fb = (sm.crc ^ b) & 1
-                sm.crc >>= 1
-                if fb:
-                    sm.crc ^= poly
-            else:
-                fb = ((sm.crc >> (w - 1)) ^ b) & 1
-                sm.crc = (sm.crc << 1) & mask
-                if fb:
-                    sm.crc ^= poly
-            sm.crc &= mask
+            fb = (sm.crc ^ b) & 1
+            sm.crc >>= 1
+            if fb:
+                sm.crc ^= poly
 
     def _cover(self, op, arg, done, sm, c):
         from .coverage import bins_for
@@ -421,7 +417,7 @@ class Loom:
                 sm.y = v
             elif dst == 3:
                 if not v & 2:                  # bit 1 = keep the current value
-                    sm.crc = c.crc_init
+                    sm.crc = crc_start(c)
                 sm.crc_on = bool(v & 1)        # bit 0 = accumulate
             elif dst == 4:
                 self._write(c.set_base, c.set_count, v, dirs=True)

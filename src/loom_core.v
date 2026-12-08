@@ -4,7 +4,7 @@
 //   0x00-0x1F  instruction memory (16 bit)
 //   0x20+0x10*n state machine n:
 //      +0 CTRL (w: bit0 enable, bit1 restart)   +1 CLKDIV   +2 PINCTRL   +3 EXECCTRL
-//      +4 SHIFTCTRL  +5 CRC_POLY  +6 CRC_INIT  +7 MATCH_MASK  +8 MATCH_VALUE
+//      +4 SHIFTCTRL  +5 CRC_POLY  (+6 reserved)  +7 MATCH_MASK  +8 MATCH_VALUE
 //      +9 TX FIFO (w: push)   +10 RX FIFO (r, re pops)   +11 STATUS (r: rx_level<<4 | tx_level)
 //   0x40 PIN_OUT (w)   0x41 PIN_OE (w)   0x42 IRQ (r; w: clear bits written as 1)   0x43 LEVEL (r)
 //   0x44 GO (w: bit n = enable state machine n; starts several in the same cycle)
@@ -41,7 +41,6 @@ module loom_core #(parameter N_SM = 2) (
     reg [23:0] execctrl[0:N_SM-1];
     reg [28:0] shiftctrl[0:N_SM-1];
     reg [31:0] crcpoly [0:N_SM-1];
-    reg [31:0] crcinit [0:N_SM-1];
     reg [23:0] mmask   [0:N_SM-1];
     reg [23:0] mval    [0:N_SM-1];
 
@@ -63,7 +62,7 @@ module loom_core #(parameter N_SM = 2) (
         loom_sm u (
             .clk(clk), .rst_n(rst_n), .enable(en[s]), .restart(rst_req[s]),
             .clkdiv(clkdiv[s]), .pinctrl(pinctrl[s]), .execctrl(execctrl[s]), .shiftctrl(shiftctrl[s]),
-            .crc_poly(crcpoly[s]), .crc_init(crcinit[s]), .match_mask(mmask[s]), .match_value(mval[s]),
+            .crc_poly(crcpoly[s]), .match_mask(mmask[s]), .match_value(mval[s]),
             .pc_o(pc[s]), .instr(imem[pc[s]]), .level(level), .irq(irq),
             .out_mask(om[s]), .out_val(ov[s]), .oe_mask(em[s]), .oe_val(ev[s]),
             .irq_set(iset[s]), .irq_clr(iclr[s]),
@@ -93,7 +92,7 @@ module loom_core #(parameter N_SM = 2) (
             pin_out <= 0; pin_oe <= 0; irq <= 0;
             for (j = 0; j < N_SM; j = j + 1) begin
                 en[j] <= 0; rst_req[j] <= 0; clkdiv[j] <= 1; pinctrl[j] <= 0; execctrl[j] <= 24'h007C00;
-                shiftctrl[j] <= 29'h0008203; crcpoly[j] <= 0; crcinit[j] <= 0; mmask[j] <= 0; mval[j] <= 0;
+                shiftctrl[j] <= 29'h0008203; crcpoly[j] <= 0; mmask[j] <= 0; mval[j] <= 0;
             end
         end else begin
             pin_out <= n_out;
@@ -110,7 +109,6 @@ module loom_core #(parameter N_SM = 2) (
                         4'd3: execctrl[sel]  <= wdata[23:0];
                         4'd4: shiftctrl[sel] <= wdata[28:0];
                         4'd5: crcpoly[sel]   <= wdata;
-                        4'd6: crcinit[sel]   <= wdata;
                         4'd7: mmask[sel]     <= wdata[23:0];
                         4'd8: mval[sel]      <= wdata[23:0];
                         default: ;

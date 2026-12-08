@@ -4,7 +4,7 @@ Loom is a small protocol engine for Tiny Tapeout (IHP 130 nm, up to 8×4 tiles).
 
 The execution model follows the Raspberry Pi RP2040's PIO, which is proven and easy to explain. Loom adds four things to it:
 
-1. **A CRC unit in the shifter path.** Any width from 1 to 32, any polynomial, MSB-first or reflected. It is fed by the bits that OUT or IN shift (shifts of 1–8 bits; wider shifts bypass it), so a program gets CRC-32 (Ethernet), CRC-16 (USB data) or CRC-5 (USB tokens) at no instruction cost. `set crc, n` starts and stops it; `mov x, crc` reads it.
+1. **A CRC unit in the shifter path.** A 32-bit reflected LFSR: any CRC up to 32 bits. Reflected CRCs (Ethernet, USB) take the polynomial in reflected form. MSB-first CRCs take the bit-reversed polynomial, are fed MSB first, and are read back bit-reversed (`mov x, ::crc`). It is fed by the bits that OUT or IN shift (shifts of 1–8 bits; wider shifts bypass it), so a program gets CRC-32 (Ethernet), CRC-16 (USB data) or CRC-5 (USB tokens) at no instruction cost. `set crc, n` starts and stops it; `mov x, crc` reads it.
 2. **`wait match`:** wait until a masked group of input pins equals a pattern in one instruction (bus idle, sync patterns, SE0 on USB).
 3. **`mov x, status`:** both FIFO levels in one read, so a program can make flow-control decisions.
 4. **A line coder** on 1-bit `out pins` / `in pins`:
@@ -21,7 +21,7 @@ The execution model follows the Raspberry Pi RP2040's PIO, which is proven and e
 | OSR + count | 32 + 6 | Output shift register, filled from the TX FIFO |
 | ISR + count | 32 + 6 | Input shift register, emptied to the RX FIFO |
 | CRC | ≤ 32 | Plus an enable bit |
-| TX FIFO, RX FIFO | 4 × 32 each | Host ↔ engine |
+| TX FIFO, RX FIFO | 2 × 32 each | Host ↔ engine |
 | Delay counter, clock divider | 3–5, 16 | |
 
 Shared state: 8 IRQ flags, the pin output latches and the pin direction latches. The last writer wins.
@@ -54,7 +54,7 @@ Shared state: 8 IRQ flags, the pin output latches and the pin direction latches.
 | 100 | `push [iffull] [block\|noblock]` / `pull [ifempty] [block\|noblock]` | pull[7] cond[6] block[5] | Non-blocking `pull` on an empty FIFO copies X into the OSR |
 | 101 | `mov dst, [~\|::]src` | dst[7:5] op[4:3] src[2:0] | dst: `pins`, `x`, `y`, `pindirs`, `pc`, `isr`, `osr`. op: none, invert, bit-reverse. src adds `crc` and `status` (TX level \| RX level « 4). `nop` = `mov y, y`. |
 | 110 | `irq [set\|wait\|clear] n` | clear[6] wait[5] n[2:0] | `irq wait` sets the flag and stalls until someone clears it |
-| 111 | `set dst, value` | dst[7:5] value[4:0] | dst: `pins`, `x`, `y`, `crc`, `pindirs`. `set crc, v`: bit 0 = accumulate, bit 1 = keep the current value (else reset to crc_init). |
+| 111 | `set dst, value` | dst[7:5] value[4:0] | dst: `pins`, `x`, `y`, `crc`, `pindirs`. `set crc, v`: bit 0 = accumulate, bit 1 = keep the current value (else reset to the initial value: all ones in crc_width bits, or zero). |
 
 ## Per-SM configuration registers
 
@@ -64,7 +64,7 @@ Shared state: 8 IRQ flags, the pin output latches and the pin direction latches.
 | `out_base/out_count`, `set_base/set_count`, `in_base`, `sideset_base`, `jmp_pin` | Pin mapping |
 | `out_shift_right`, `in_shift_right` | LSB-first (right) or MSB-first (left) |
 | `autopull`/`pull_thresh`, `autopush`/`push_thresh` | Automatic FIFO transfers at 1–32 bits |
-| `crc_width`, `crc_poly`, `crc_init`, `crc_reflect`, `crc_tap` (out/in) | CRC unit (takes OUT or IN shifts of 1–8 bits) |
+| `crc_width`, `crc_poly`, `crc_init_ones`, `crc_tap` (out/in) | CRC unit (reflected LFSR; takes OUT or IN shifts of 1–8 bits) |
 | `nrzi_out`, `nrzi_in`, `stuff_n` (0 = off, 1–7) | Line coder on 1-bit OUT PINS / IN PINS |
 | `match_mask`, `match_value` | `wait match` |
 | `wrap_target`, `wrap`, side-set setup | From the assembled program |
@@ -74,7 +74,7 @@ Shared state: 8 IRQ flags, the pin output latches and the pin direction latches.
 | Address | Register |
 |---|---|
 | `0x00–0x1F` | Instruction memory |
-| `0x20 + 0x10·n` | SM n: +0 CTRL (bit 0 enable, bit 1 restart), +1 CLKDIV, +2 PINCTRL, +3 EXECCTRL, +4 SHIFTCTRL, +5 CRC_POLY, +6 CRC_INIT, +7 MATCH_MASK, +8 MATCH_VALUE, +9 TX FIFO (write), +10 RX FIFO (read pops), +11 STATUS |
+| `0x20 + 0x10·n` | SM n: +0 CTRL (bit 0 enable, bit 1 restart), +1 CLKDIV, +2 PINCTRL, +3 EXECCTRL, +4 SHIFTCTRL, +5 CRC_POLY, +6 reserved, +7 MATCH_MASK, +8 MATCH_VALUE, +9 TX FIFO (write), +10 RX FIFO (read pops), +11 STATUS |
 | `0x40` / `0x41` | PIN_OUT / PIN_OE |
 | `0x42` | IRQ (read; write 1 to clear) |
 | `0x43` | Pin levels (read) |
@@ -83,7 +83,7 @@ Shared state: 8 IRQ flags, the pin output latches and the pin direction latches.
 **Field layouts:**
 - **PINCTRL:** out_base[4:0], out_count[9:5], set_base[14:10], set_count[19:15], in_base[24:20], sideset_base[29:25].
 - **EXECCTRL:** jmp_pin[4:0], wrap_target[9:5], wrap[14:10], sideset_bits[16:15], sideset_opt[17], sideset_pindirs[18], start_pc[23:19].
-- **SHIFTCTRL:** out_right[0], in_right[1], autopull[2], autopush[3], pull_thresh[9:4], push_thresh[15:10], crc_reflect[16], crc_tap_in[17], crc_width[23:18], nrzi_out[24], nrzi_in[25], stuff_n[28:26].
+- **SHIFTCTRL:** out_right[0], in_right[1], autopull[2], autopush[3], pull_thresh[9:4], push_thresh[15:10], crc_init_ones[16], crc_tap_in[17], crc_width[23:18], nrzi_out[24], nrzi_in[25], stuff_n[28:26].
 
 **Same-cycle conflicts:** when two SMs write the same pin in one cycle, the higher-numbered SM wins. For IRQ flags, a set wins over a clear. Every SM sees pins and IRQ flags as they were at the start of the cycle.
 
@@ -91,11 +91,6 @@ Shared state: 8 IRQ flags, the pin output latches and the pin direction latches.
 
 On the Tiny Tapeout board the host is the RP2040. A proposed SPI target on `ui_in[3:0]` (SCK, CS, MOSI) and `uo_out[7]` (MISO) would carry register writes, instruction-memory writes, FIFO push/pop and enable bits. That leaves `ui_in[7:4]`, `uo_out[6:0]` and all eight `uio` pins for protocols.
 
-## Size budget (rough, 2 SMs)
+## Size
 
-- FIFOs: 2 × 2 × 4 × 32 = 512 flip-flops.
-- Shift registers, X/Y, CRC: 2 × 192 = 384.
-- Instruction memory: 32 × 16 = 512 (latches would halve that).
-- Configuration: about 150 per SM.
-
-That's about 1,700 storage bits plus decode, well within 32 tiles. If space runs short, reduce the FIFO depth to 2 first.
+Measured, not estimated: `scripts/check_all.py` reports Yosys generic cells against `docs/ppa_budget.json`; `scripts/area.sh` maps to the IHP standard cells; the Tiny Tapeout GDS workflow gives the placed area and timing. History in `docs/ppa_history.json`.

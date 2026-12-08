@@ -12,7 +12,6 @@ module loom_sm (
     input  wire [23:0] execctrl,
     input  wire [28:0] shiftctrl,
     input  wire [31:0] crc_poly,
-    input  wire [31:0] crc_init,
     input  wire [23:0] match_mask,
     input  wire [23:0] match_value,
     // instruction memory (read combinationally at pc)
@@ -46,7 +45,7 @@ module loom_sm (
     wire       out_right = shiftctrl[0], in_right = shiftctrl[1];
     wire       autopull = shiftctrl[2], autopush = shiftctrl[3];
     wire [5:0] pull_th = shiftctrl[9:4], push_th = shiftctrl[15:10];
-    wire       crc_reflect = shiftctrl[16], crc_tap_in = shiftctrl[17];
+    wire       crc_init_ones = shiftctrl[16], crc_tap_in = shiftctrl[17];
     wire [5:0] crc_width = shiftctrl[23:18];
     wire       nrzi_out = shiftctrl[24], nrzi_in = shiftctrl[25];
     wire [2:0] stuff_n = shiftctrl[28:26];
@@ -75,59 +74,45 @@ module loom_sm (
         wrapped = s >= 6'd48 ? s - 6'd48 : s >= 6'd24 ? s - 6'd24 : s;
     endfunction
 
-    function [31:0] read_pins;              // bit i = pin (base + i) mod 24
+    function [31:0] read_pins;              // bit i = pin (base + i) mod 24: a 24-bit rotation
         input [23:0] lv;
         input [4:0]  base;
-        integer i;
+        reg [47:0] r;
         begin
-            for (i = 0; i < 32; i = i + 1)
-                read_pins[i] = lv[wrapped(base + i)];
+            r = {lv, lv} >> base;
+            read_pins = {r[7:0], r[23:0]};
         end
     endfunction
 
-    function [47:0] pin_write;              // {mask, value} for `count` bits of data at base
+    function [47:0] pin_write;              // {mask, value}: `count` bits of data at base, rotated mod 24
         input [4:0]  base;
         input [5:0]  count;
         input [31:0] data;
-        integer p;
-        reg [5:0] off;
+        reg [23:0] m;
+        reg [47:0] rm, rd;
         begin
-            pin_write = 48'd0;
-            for (p = 0; p < 24; p = p + 1) begin
-                off = (p >= base) ? p - base : p + 24 - base;
-                if (off < count) begin
-                    pin_write[24 + p] = 1'b1;
-                    pin_write[p]      = data[off];
-                end
-            end
+            m  = (count >= 6'd24) ? 24'hFF_FFFF : ((24'd1 << count) - 1);
+            rm = {m, m} << base;
+            rd = {data[23:0], data[23:0]} << base;
+            pin_write = {rm[47:24], rd[47:24] & rm[47:24]};
         end
     endfunction
 
-    function [31:0] crc_feed;               // shift n bits of data through the CRC
+    function [31:0] crc_feed;               // shift n bits of data through the CRC (reflected LFSR)
         input [31:0] c;
         input [31:0] data;
         input [3:0]  n;             // 1..8
         input        lsb_first;
-        input        reflect;
-        input [5:0]  w;
         input [31:0] poly;
         integer i;
         reg b, fb;
-        reg [31:0] m;
         begin
-            m = (w >= 6'd32) ? 32'hFFFF_FFFF : ((32'd1 << w) - 1);
             crc_feed = c;
             for (i = 0; i < 8; i = i + 1)
                 if (i < n) begin
                     b = lsb_first ? data[i] : data[n[2:0] - 1 - i];
-                    if (reflect) begin
-                        fb = crc_feed[0] ^ b;
-                        crc_feed = (crc_feed >> 1) ^ (fb ? poly : 32'd0);
-                    end else begin
-                        fb = crc_feed[w - 1] ^ b;
-                        crc_feed = ((crc_feed << 1) & m) ^ (fb ? poly : 32'd0);
-                    end
-                    crc_feed = crc_feed & m;
+                    fb = crc_feed[0] ^ b;
+                    crc_feed = (crc_feed >> 1) ^ (fb ? poly : 32'd0);
                 end
         end
     endfunction
@@ -144,6 +129,7 @@ module loom_sm (
     endfunction
 
     // ---------------------------------------------------------------- one instruction cycle
+    wire [31:0] crc_start = (crc_init_ones && crc_width != 0) ? low_bits(crc_width) : 32'd0;
     wire [15:0] div_eff = (clkdiv == 16'd0) ? 16'd1 : clkdiv;
     wire        tick  = enable && (div_cnt + 16'd1 >= div_eff);
     wire        issue = tick && (delay == 5'd0);
@@ -158,6 +144,22 @@ module loom_sm (
     wire [4:0] ss_val  = ss_raw & ((5'd1 << ss_bits) - 1);
     wire [5:0] cnt     = (arg[4:0] == 5'd0) ? 6'd32 : {1'b0, arg[4:0]};
     wire [31:0] pins_in = read_pins(level, in_base);
+
+    // one 64-bit funnel shifter serves IN and OUT in both shift directions
+    reg  [31:0] in_src;
+    always @(*) case (arg[7:5])
+        3'd0: in_src = pins_in;  3'd1: in_src = x;  3'd2: in_src = y;  3'd4: in_src = crc;
+        3'd6: in_src = isr;      3'd7: in_src = osr; default: in_src = 32'd0;
+    endcase
+    wire [31:0] in_data  = in_src & low_bits(cnt);
+    wire        out_refill = autopull && osr_cnt >= pull_th && !tx_empty;
+    wire [31:0] out_v    = out_refill ? tx_rdata : osr;
+    wire        is_in    = (op == 3'd2);
+    wire        f_right  = is_in ? in_right : out_right;
+    wire [63:0] f_x      = is_in ? (in_right ? {in_data, isr} : {isr, 32'd0})
+                                 : (out_right ? {32'd0, out_v} : {out_v, 32'd0});
+    wire [5:0]  f_sh     = f_right ? cnt : 6'd32 - cnt;
+    wire [63:0] f_y      = f_x >> f_sh;
 
     reg        done, jumped, refilled;
     reg [4:0]  n_pc;
@@ -242,23 +244,12 @@ module loom_sm (
                         end
                     end
                 end
-                else if (autopush && (isr_cnt + cnt >= push_th) && rx_full) done = 1'b0;
+                else if (autopush && ({1'b0, isr_cnt} + {1'b0, cnt} >= {1'b0, push_th}) && rx_full) done = 1'b0;
                 else begin
-                    case (arg[7:5])
-                        3'd0: data = pins_in;
-                        3'd1: data = x;
-                        3'd2: data = y;
-                        3'd4: data = crc;
-                        3'd6: data = isr;
-                        3'd7: data = osr;
-                        default: data = 0;
-                    endcase
-                    data = data & low_bits(cnt);
+                    data = in_data;
                     if (crc_tap_in) begin crc_go = 1'b1; crc_lsb = in_right; end
-                    if (cnt == 6'd32) n_isr = data;
-                    else if (in_right) n_isr = (isr >> cnt) | (data << (6'd32 - cnt));
-                    else n_isr = (isr << cnt) | data;
-                    n_isr_cnt = (isr_cnt + cnt > 32) ? 6'd32 : isr_cnt + cnt;
+                    n_isr = in_right ? f_y[31:0] : (f_y[31:0] | data);
+                    n_isr_cnt = ({1'b0, isr_cnt} + {1'b0, cnt} > 7'd32) ? 6'd32 : isr_cnt + cnt;
                     if (autopush && n_isr_cnt >= push_th) begin
                         rx_push = 1'b1; rx_wdata = n_isr; n_isr = 0; n_isr_cnt = 0;
                     end
@@ -281,14 +272,9 @@ module loom_sm (
                     else begin tx_pop = 1'b1; refilled = 1'b1; v = tx_rdata; n_osr_cnt = 0; end
                 end
                 if (done) begin
-                    if (out_right) begin
-                        data  = v & low_bits(cnt);
-                        n_osr = (cnt == 6'd32) ? 32'd0 : v >> cnt;
-                    end else begin
-                        data  = (v >> (6'd32 - cnt)) & low_bits(cnt);
-                        n_osr = (cnt == 6'd32) ? 32'd0 : v << cnt;
-                    end
-                    n_osr_cnt = (n_osr_cnt + cnt > 32) ? 6'd32 : n_osr_cnt + cnt;
+                    data  = out_right ? (v & low_bits(cnt)) : f_y[63:32];
+                    n_osr = f_y[31:0];
+                    n_osr_cnt = ({1'b0, n_osr_cnt} + {1'b0, cnt} > 7'd32) ? 6'd32 : n_osr_cnt + cnt;
                     if (!crc_tap_in) begin crc_go = 1'b1; crc_lsb = out_right; end
                     case (arg[7:5])
                         3'd0: if (coded) begin
@@ -379,7 +365,7 @@ module loom_sm (
                     3'd1: n_x = {27'd0, arg[4:0]};
                     3'd2: n_y = {27'd0, arg[4:0]};
                     3'd3: begin
-                        if (!arg[1]) n_crc = crc_init;
+                        if (!arg[1]) n_crc = crc_start;
                         n_crc_on = arg[0];
                     end
                     3'd4: begin
@@ -397,7 +383,7 @@ module loom_sm (
             end
             // the CRC unit takes shifts of 1-8 bits
             if (crc_go && crc_on && crc_width != 0 && cnt <= 6'd8)
-                n_crc = crc_feed(crc, data, cnt[3:0], crc_lsb, crc_reflect, crc_width, crc_poly);
+                n_crc = crc_feed(crc, data, cnt[3:0], crc_lsb, crc_poly);
             if (done && !jumped)
                 n_pc = (pc == wrap) ? wrap_target : pc + 1'b1;
         end
@@ -407,7 +393,7 @@ module loom_sm (
     always @(posedge clk) begin
         if (!rst_n || restart) begin
             pc <= start_pc; x <= 0; y <= 0; isr <= 0; osr <= 0; isr_cnt <= 0; osr_cnt <= 6'd32;
-            crc <= crc_init; crc_on <= 1'b0; delay <= 0; div_cnt <= 0; irq_wait <= 1'b0;
+            crc <= crc_start; crc_on <= 1'b0; delay <= 0; div_cnt <= 0; irq_wait <= 1'b0;
             tx_line <= 1'b1; rx_prev <= 1'b1; tx_ones <= 0; rx_ones <= 0;
         end else if (enable) begin
             div_cnt <= tick ? 16'd0 : div_cnt + 16'd1;
@@ -424,5 +410,46 @@ module loom_sm (
             end
         end
     end
+`ifdef FORMAL
+    // ---------------------------------------------------------------- formal properties (formal/run.sh)
+    reg f_past = 1'b0;
+    always @(posedge clk) f_past <= 1'b1;
+
+    // configuration ranges (formal/fv_sm.v holds the configuration constant)
+    always @(*) begin
+        assume (pull_th >= 1 && pull_th <= 32 && push_th >= 1 && push_th <= 32);
+        assume (out_base < 24 && set_base < 24 && in_base < 24 && ss_base < 24 && jmp_pin < 24);
+        assume (crc_width <= 32);
+        assume (rst_n == f_past);                 // one reset cycle, then running (matches fv_sm)
+        assume (!restart);
+    end
+
+    always @(*) if (f_past && rst_n) begin
+        // counters stay in range
+        assert (osr_cnt <= 32 && isr_cnt <= 32);
+        assert (stuff_n == 0 || (tx_ones <= stuff_n && rx_ones <= stuff_n));
+        assert (tx_level <= 4 && rx_level <= 4);
+        // the FIFOs are never pushed when full or read when empty
+        assert (!(rx_push && rx_full));
+        assert (!(tx_pop && tx_empty));
+        // only an issuing instruction touches pins or IRQ flags
+        if (!issue) assert (out_mask == 0 && oe_mask == 0 && irq_set == 0 && irq_clr == 0 && !tx_pop && !rx_push);
+    end
+
+    always @(posedge clk) if (f_past && $past(f_past) && $past(rst_n)) begin
+        // timing: nothing advances between ticks; an instruction that completes loads its delay
+        if (!$past(tick)) assert (pc == $past(pc) && x == $past(x) && delay == $past(delay));
+        if ($past(issue) && $past(done)) assert (delay == $past(dly_val));
+        if ($past(tick) && $past(delay) != 0) assert (delay == $past(delay) - 1 && pc == $past(pc));
+        // a stalled instruction changes no data and does not advance
+        if ($past(issue) && !$past(done)) begin
+            assert (pc == $past(pc) && x == $past(x) && y == $past(y) && isr == $past(isr) && osr == $past(osr));
+            assert (isr_cnt == $past(isr_cnt) && osr_cnt == $past(osr_cnt) && crc == $past(crc) && delay == 0);
+        end
+        // without a jump the PC follows the wrap rule
+        if ($past(issue) && $past(done) && !$past(jumped))
+            assert (pc == (($past(pc) == wrap) ? wrap_target : $past(pc) + 5'd1));
+    end
+`endif
 endmodule
 `default_nettype wire

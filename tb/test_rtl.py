@@ -16,7 +16,7 @@ def feeder(sm, words):
     words = list(words)
 
     def host(j, lm):
-        if words and len(lm.sms[sm].txf) < 4:
+        if words and len(lm.sms[sm].txf) < 2:
             return ("put", sm, words.pop(0))
         if lm.sms[sm].rxf:
             return ("get", sm)
@@ -98,8 +98,7 @@ def test_crc_rtl():
         irq wait 0
     """)
     h.load(p)
-    h.configure(0, p, crc_width=32, crc_poly=0xEDB88320, crc_init=0xFFFFFFFF, crc_reflect=True,
-                autopull=True, pull_thresh=8)
+    h.configure(0, p, crc_width=32, crc_poly=0xEDB88320, crc_init_ones=True, autopull=True, pull_thresh=8)
     h.run(200, feeder(0, [8] + list(b"123456789")))
     assert h.reads == [0xCBF43926]
     h.compare()
@@ -128,13 +127,12 @@ def test_random_programs_rtl(seed):
             out_shift_right=rnd.random() < .5, in_shift_right=rnd.random() < .5,
             autopull=rnd.random() < .5, pull_thresh=rnd.randint(1, 32),
             autopush=rnd.random() < .5, push_thresh=rnd.randint(1, 32),
-            crc_width=rnd.choice([0, 5, 8, 16, 32]), crc_reflect=rnd.random() < .5,
+            crc_width=rnd.choice([0, 5, 8, 16, 32]), crc_init_ones=rnd.random() < .5,
             crc_tap=rnd.choice(["out", "in"]), match_mask=rnd.getrandbits(24), match_value=rnd.getrandbits(24),
             nrzi_out=rnd.random() < .3, nrzi_in=rnd.random() < .3, stuff_n=rnd.choice([0, 0, 1, 2, 6, 7]),
         )
         if cfg["crc_width"]:
             cfg["crc_poly"] = rnd.getrandbits(cfg["crc_width"])
-            cfg["crc_init"] = rnd.getrandbits(cfg["crc_width"])
         sm = h.lm.configure(n, prog, 0, **cfg)
         sm.cfg.sideset_bits = rnd.randint(0, 2)
         sm.cfg.sideset_opt = sm.cfg.sideset_bits > 0 and rnd.random() < .5
@@ -143,7 +141,7 @@ def test_random_programs_rtl(seed):
         h.start_cfg(n, rnd.randrange(32))
     h.set_pins(0xFFFFFF, rnd.getrandbits(24), dirs=rnd.getrandbits(24))
     for n in range(2):
-        for _ in range(rnd.randint(0, 4)):
+        for _ in range(rnd.randint(0, 2)):
             h.put(n, rnd.getrandbits(32))
 
     class Noise:  # random levels on every pin the chip is not driving
@@ -161,7 +159,7 @@ def test_random_programs_rtl(seed):
     def host(j, lm):
         r = rnd.random()
         n = rnd.randrange(2)
-        if r < .15 and len(lm.sms[n].txf) < 4:
+        if r < .15 and len(lm.sms[n].txf) < 2:
             return ("put", n, rnd.getrandbits(32))
         if r < .3 and lm.sms[n].rxf:
             return ("get", n)
@@ -213,11 +211,31 @@ def test_nrzi_bit_stuffing_rtl():
     words = list(pkt)
 
     def host(j, lm):
-        if words and len(lm.sms[0].txf) < 4:
+        if words and len(lm.sms[0].txf) < 2:
             return ("put", 0, words.pop(0))
         if lm.sms[1].rxf:
             return ("get", 1)
     h.run(2 * 8 * 8 * (len(pkt) + 2), host, enable=(0, 1))
     assert [w >> 24 for w in h.reads][:len(pkt)] == pkt
     assert usb_line_bits(pkt)[1] >= 3
+    h.compare()
+
+
+def test_full_isr_plus_32_bit_in_respects_full_fifo_rtl():
+    """Regression for a bug found by formal: isr_cnt (32) + count (32) wrapped to 0 in 6 bits, so
+    IN of 32 bits onto a full ISR ignored a full RX FIFO (and reset the count). It must stall."""
+    h = Harness()
+    p = assemble("""
+        push
+        push                 ; RX FIFO full (2 words)
+        mov osr, ~null
+        out isr, 32          ; ISR holds 32 bits, no push (OUT does not autopush)
+        in x, 32             ; 32 + 32 >= threshold and the FIFO is full: stall
+        irq 0
+    """)
+    h.load(p)
+    h.configure(0, p, autopush=True, push_thresh=32)
+    h.run(30, None)
+    sm = h.lm.sms[0]
+    assert len(sm.rxf) == 2 and sm.stalls > 10 and not h.lm.irq & 1
     h.compare()

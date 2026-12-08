@@ -18,6 +18,6 @@ SET_DST = {"pins": 0, "x": 1, "y": 2, "crc": 3, "pindirs": 4}
 NUM_PINS = 24          # 0-7 ui_in (input only), 8-15 uo_out (output only), 16-23 uio (bidirectional)
 IMEM_WORDS = 32
 NUM_IRQ = 8
-FIFO_DEPTH = 4
+FIFO_DEPTH = 2
 INPUT_ONLY = range(0, 8)
 OUTPUT_ONLY = range(8, 16)

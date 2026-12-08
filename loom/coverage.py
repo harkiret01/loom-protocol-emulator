@@ -20,7 +20,7 @@ def all_bins():
     b += ["mov.op.none", "mov.op.invert", "mov.op.reverse"]
     b += ["irq.set", "irq.clear", "irq.wait_stall", "irq.wait_done"]
     b += [f"set.{v}" for v in SET.values()]
-    b += ["sideset.plain", "sideset.opt", "sideset.pindirs", "crc.reflect", "crc.msb", "crc.tap_in"]
+    b += ["sideset.plain", "sideset.opt", "sideset.pindirs", "crc.lsb_first", "crc.msb_first", "crc.tap_in"]
     b += ["coder.nrzi_out", "coder.nrzi_in", "coder.tx_stuff", "coder.rx_stuff"]
     return b
 
@@ -57,7 +57,7 @@ def bins_for(op, arg, done, c):
             if c.autopull:
                 out.append("out.autopull")
             if c.crc_width and c.crc_tap == "out":
-                out.append("crc.reflect" if c.crc_reflect else "crc.msb")
+                out.append("crc.lsb_first" if c.out_shift_right else "crc.msb_first")
     elif op == 4:
         pull, cond, block = arg >> 7, (arg >> 6) & 1, (arg >> 5) & 1
         k = "pull" if pull else "push"

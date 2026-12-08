@@ -45,10 +45,11 @@ class Harness:
         base = 0x20 + 0x10 * n
         pinctrl, execctrl, shiftctrl = pack_cfg(c, start_pc)
         for k, v in [(1, c.clkdiv), (2, pinctrl), (3, execctrl), (4, shiftctrl), (5, c.crc_poly),
-                     (6, c.crc_init), (7, c.match_mask), (8, c.match_value), (0, 2)]:
+                     (7, c.match_mask), (8, c.match_value), (0, 2)]:
             self._bus(base + k, v)
         self.lm.sms[n].pc = start_pc
-        self.lm.sms[n].crc = c.crc_init
+        from loom.model import crc_start
+        self.lm.sms[n].crc = crc_start(c)
 
     def set_pins(self, mask, value, dirs=None):
         self.lm.set_pins(mask, value, dirs)

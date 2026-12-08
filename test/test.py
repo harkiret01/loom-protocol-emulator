@@ -85,7 +85,7 @@ async def test_registers_read_back_over_spi(dut):
     pins = await start(dut)
     await write(dut, pins, regs.sm_reg(0, regs.TXF), 0x11111111, 0x22222222, 0x33333333)
     status = (await read(dut, pins, regs.sm_reg(0, regs.STATUS)))[0]
-    assert status & 7 == 3, hex(status)
+    assert status & 7 == 2, hex(status)          # 2-word FIFO: the third write is refused
     pins.ui = 0b1010_1010 | 0b010
     pins.apply()
     level = (await read(dut, pins, regs.LEVEL))[0]
@@ -110,7 +110,7 @@ async def test_uart_loopback_through_pins(dut):
             pins.apply()
     cocotb.start_soon(loopback())
 
-    msg = b"Loom"
+    msg = b"Lo"                                   # 2-word FIFOs
     await write(dut, pins, regs.sm_reg(0, regs.TXF), *msg)
     await ClockCycles(dut.clk, 32 * 10 * (len(msg) + 1))
     status = (await read(dut, pins, regs.sm_reg(1, regs.STATUS)))[0]

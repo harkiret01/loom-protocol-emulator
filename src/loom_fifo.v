@@ -1,13 +1,13 @@
 // 32-bit FIFO, DEPTH entries (power of two), one push and one pop per cycle.
 `default_nettype none
-module loom_fifo #(parameter DEPTH = 4, parameter AW = 2) (
+module loom_fifo #(parameter DEPTH = 2, parameter AW = 1) (
     input  wire        clk,
     input  wire        clear,
     input  wire        push,
     input  wire [31:0] wdata,
     input  wire        pop,
     output wire [31:0] rdata,
-    output wire [AW:0] level,
+    output wire [2:0]  level,
     output wire        empty,
     output wire        full
 );
@@ -15,7 +15,7 @@ module loom_fifo #(parameter DEPTH = 4, parameter AW = 2) (
     reg [AW-1:0] rp, wp;
     reg [AW:0]   cnt;
     assign rdata = mem[rp];
-    assign level = cnt;
+    assign level = {{(2 - AW){1'b0}}, cnt};
     assign empty = cnt == 0;
     assign full  = cnt == DEPTH;
     wire do_pop  = pop && !empty;

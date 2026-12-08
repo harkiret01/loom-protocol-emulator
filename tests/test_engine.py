@@ -4,6 +4,7 @@ import pytest
 
 from loom.asm import assemble, AsmError
 from loom.model import Loom
+from loom import isa
 
 
 def run_prog(src, cycles=50, sm=0, **cfg):
@@ -80,11 +81,11 @@ def test_status_reports_fifo_levels():
     p = assemble("mov x, status\nirq wait 0")
     lm.load(p)
     lm.configure(0, p)
-    for w in (1, 2, 3):
+    for w in (1, 2):
         lm.put(0, w)
     lm.sms[0].enabled = True
     lm.run(3)
-    assert lm.sms[0].x == 3
+    assert lm.sms[0].x == 2
 
 
 def test_wait_match_pattern():
@@ -102,14 +103,20 @@ def test_wait_match_pattern():
     assert lm.irq & 4
 
 
-@pytest.mark.parametrize("name,width,poly,init,reflect,xorout,check", [
-    ("CRC-32 (Ethernet)", 32, 0xEDB88320, 0xFFFFFFFF, True, 0xFFFFFFFF, binascii.crc32(b"123456789")),
-    ("CRC-16/CCITT-FALSE", 16, 0x1021, 0xFFFF, False, 0, 0x29B1),
-    ("CRC-5/USB", 5, 0x14, 0x1F, True, 0x1F, 0x19),
-    ("CRC-8/SMBUS", 8, 0x07, 0x00, False, 0, 0xF4),
+def rev(v, w):
+    return int(f"{v:0{w}b}"[::-1], 2)
+
+
+@pytest.mark.parametrize("name,width,poly,init_ones,reflect,xorout,check", [
+    ("CRC-32 (Ethernet)", 32, 0x04C11DB7, True, True, 0xFFFFFFFF, binascii.crc32(b"123456789")),
+    ("CRC-16/CCITT-FALSE", 16, 0x1021, True, False, 0, 0x29B1),
+    ("CRC-5/USB", 5, 0x05, True, True, 0x1F, 0x19),
+    ("CRC-8/SMBUS", 8, 0x07, False, False, 0, 0xF4),
 ])
-def test_crc_unit_standard_checks(name, width, poly, init, reflect, xorout, check):
-    """Shifting "123456789" out through the CRC tap gives each standard's check value."""
+def test_crc_unit_standard_checks(name, width, poly, init_ones, reflect, xorout, check):
+    """Shifting "123456789" out through the CRC tap gives each standard's check value. The unit is a
+    reflected LFSR: it takes the bit-reversed polynomial; MSB-first CRCs feed MSB first and the
+    result is read bit-reversed (mov ..., ::crc)."""
     lm = Loom()
     p = assemble("""
         out x, 32              ; first word: number of bytes - 1
@@ -122,7 +129,7 @@ def test_crc_unit_standard_checks(name, width, poly, init, reflect, xorout, chec
         irq wait 0
     """)
     lm.load(p)
-    lm.configure(0, p, crc_width=width, crc_poly=poly, crc_init=init, crc_reflect=reflect,
+    lm.configure(0, p, crc_width=width, crc_poly=rev(poly, width), crc_init_ones=init_ones,
                  out_shift_right=reflect, autopull=True, pull_thresh=8)
     data = b"123456789"
     lm.sms[0].enabled = True
@@ -130,7 +137,10 @@ def test_crc_unit_standard_checks(name, width, poly, init, reflect, xorout, chec
     for b in data:
         lm.run_until(lambda: lm.put(0, b if reflect else b << 24))
     lm.run_until(lambda: lm.sms[0].rxf, limit=200)
-    assert lm.get(0) ^ xorout == check, name
+    crc = lm.get(0)
+    if not reflect:
+        crc = rev(crc, width)
+    assert crc ^ xorout == check, name
 
 
 def test_assembler_errors_are_specific():
@@ -153,10 +163,10 @@ def test_autopush_and_push_stall_when_rx_fifo_full():
         lm.configure(0, p, **cfg)
         lm.sms[0].enabled = True
         lm.run(40)
-        assert len(lm.sms[0].rxf) == 4 and lm.sms[0].stalls > 10
+        assert len(lm.sms[0].rxf) == isa.FIFO_DEPTH and lm.sms[0].stalls > 10
         lm.get(0)
         lm.run(3)
-        assert len(lm.sms[0].rxf) == 4          # resumes as soon as there is room
+        assert len(lm.sms[0].rxf) == isa.FIFO_DEPTH          # resumes as soon as there is room
 
 
 def test_irq_wait_handshake_between_state_machines():

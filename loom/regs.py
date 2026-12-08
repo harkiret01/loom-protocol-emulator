@@ -19,7 +19,7 @@ def pack_cfg(c, start_pc):
     execctrl = (c.jmp_pin | c.wrap_target << 5 | c.wrap << 10 | c.sideset_bits << 15 | c.sideset_opt << 17
                 | c.sideset_pindirs << 18 | start_pc << 19)
     shiftctrl = (c.out_shift_right | c.in_shift_right << 1 | c.autopull << 2 | c.autopush << 3
-                 | (c.pull_thresh & 63) << 4 | (c.push_thresh & 63) << 10 | c.crc_reflect << 16
+                 | (c.pull_thresh & 63) << 4 | (c.push_thresh & 63) << 10 | c.crc_init_ones << 16
                  | (c.crc_tap == "in") << 17 | c.crc_width << 18 | c.nrzi_out << 24 | c.nrzi_in << 25
                  | (c.stuff_n & 7) << 26)
     return pinctrl, execctrl, shiftctrl
@@ -45,7 +45,7 @@ def load_ops(prog, offset=0):
 def configure_ops(n, c, start_pc):
     pinctrl, execctrl, shiftctrl = pack_cfg(c, start_pc)
     return [(sm_reg(n, CLKDIV), c.clkdiv), (sm_reg(n, PINCTRL), pinctrl), (sm_reg(n, EXECCTRL), execctrl),
-            (sm_reg(n, SHIFTCTRL), shiftctrl), (sm_reg(n, CRC_POLY), c.crc_poly), (sm_reg(n, CRC_INIT), c.crc_init),
+            (sm_reg(n, SHIFTCTRL), shiftctrl), (sm_reg(n, CRC_POLY), c.crc_poly),
             (sm_reg(n, MATCH_MASK), c.match_mask), (sm_reg(n, MATCH_VALUE), c.match_value),
             (sm_reg(n, CTRL), 2)]                              # restart: clears state and FIFOs
 
