@@ -1,0 +1,170 @@
+"""RTL vs model, cycle by cycle. Needs Icarus Verilog (iverilog, vvp)."""
+import random
+import shutil
+
+import pytest
+
+from loom.asm import assemble
+from loom.host import program
+from loom.devices import UartSource, SpiTarget, I2cTarget, decode_uart
+from tb.compare import Harness
+
+pytestmark = pytest.mark.skipif(not shutil.which("iverilog"), reason="Icarus Verilog not installed")
+
+
+def feeder(sm, words):
+    words = list(words)
+
+    def host(j, lm):
+        if words and len(lm.sms[sm].txf) < 4:
+            return ("put", sm, words.pop(0))
+        if lm.sms[sm].rxf:
+            return ("get", sm)
+    return host
+
+
+def test_uart_tx_rtl():
+    h = Harness()
+    p = program("uart_tx")
+    h.load(p)
+    h.configure(0, p, clkdiv=2, out_base=16, sideset_base=16)
+    h.set_pins(1 << 16, 1 << 16, dirs=1 << 16)
+    msg = b"RTL\x00\xff"
+    h.run(2 * 8 * 10 * len(msg) + 60, feeder(0, msg))
+    assert [f[0] for f in decode_uart(h.lm.trace, 16, 16)] == list(msg)
+    h.compare()
+
+
+def test_uart_rx_rtl():
+    h = Harness()
+    p = program("uart_rx")
+    h.load(p)
+    h.configure(0, p, clkdiv=2, in_base=17, jmp_pin=17)
+    data = [0x00, 0xFF, 0xA5, 0x3C, 0x81]
+    src = UartSource(17, 16, data, gap=2)
+    h.lm.devices.append(src)
+    h.run(src.done_cycle + 40, feeder(0, []))
+    assert [w >> 24 for w in h.reads] == data
+    h.compare()
+
+
+def test_spi_rtl():
+    h = Harness()
+    p = program("spi_mode0")
+    h.load(p)
+    h.configure(0, p, clkdiv=2, sideset_base=16, out_base=17, out_count=1, in_base=18,
+                out_shift_right=False, in_shift_right=False, autopull=True, pull_thresh=8,
+                autopush=True, push_thresh=8)
+    pins = (1 << 16) | (1 << 17) | (1 << 19)
+    h.set_pins(pins, 0, dirs=pins)                         # CS (19) low for the whole transfer
+    tgt = SpiTarget(sck=16, mosi=17, miso=18, cs=19, reply=bytes([0x9F, 0x12, 0x34, 0xAB]))
+    h.lm.devices.append(tgt)
+    sent = [0x03, 0x00, 0x10, 0x5A]
+    h.run(400, feeder(0, [b << 24 for b in sent]))
+    assert tgt.received == sent and [w & 0xFF for w in h.reads] == [0x9F, 0x12, 0x34, 0xAB]
+    h.compare()
+
+
+def test_i2c_rtl():
+    h = Harness()
+    p = program("i2c")
+    h.load(p, 4)
+    h.configure(0, p, 4, in_base=20, out_base=20, out_count=1, set_base=20, set_count=1,
+                sideset_base=21, out_shift_right=False, in_shift_right=False)
+    h.set_pins(3 << 20, 0, dirs=0)
+    tgt = I2cTarget(sda=20, scl=21, address=0x50, stretch=30)
+    tgt.mem[0x10:0x12] = [0xC0, 0xDE]
+    h.lm.devices.append(tgt)
+    L = {k: (v + 4) << 27 for k, v in p.labels.items()}
+    byte = lambda v, ack: L["byte"] | ((~((v << 1) | ack) & 0x1FF) << 18)
+    cmds = [L["start"], byte(0x50 << 1, 1), byte(0x10, 1), L["rstart"], byte(0x50 << 1 | 1, 1),
+            byte(0xFF, 0), byte(0xFF, 1), L["stop"]]
+    h.run(2600, feeder(0, cmds))
+    data = [(w >> 1) & 0xFF for w in h.reads[3:]]
+    assert data == [0xC0, 0xDE], [hex(w) for w in h.reads]
+    h.compare()
+
+
+def test_crc_rtl():
+    h = Harness()
+    p = assemble("""
+        out x, 32
+        set crc, 1
+    loop:
+        out null, 8
+        jmp x-- loop
+        mov isr, ~crc
+        push
+        irq wait 0
+    """)
+    h.load(p)
+    h.configure(0, p, crc_width=32, crc_poly=0xEDB88320, crc_init=0xFFFFFFFF, crc_reflect=True,
+                autopull=True, pull_thresh=8)
+    h.run(200, feeder(0, [8] + list(b"123456789")))
+    assert h.reads == [0xCBF43926]
+    h.compare()
+
+
+@pytest.mark.parametrize("seed", range(int(__import__("os").environ.get("LOOM_FUZZ", "12"))))
+def test_random_programs_rtl(seed):
+    """Random instruction words, random configuration, random pins and host traffic, two SMs."""
+    rnd = random.Random(seed)
+    h = Harness()
+
+    class P:  # a 'program' covering the whole instruction memory
+        words = [rnd.getrandbits(16) for _ in range(32)]
+        labels = {}
+        wrap_target, wrap = 0, 31
+        sideset_bits = sideset_opt = sideset_pindirs = 0
+
+    prog = P()
+    h.load(prog, 0)
+    for n in range(2):
+        cfg = dict(
+            clkdiv=rnd.choice([1, 1, 2, 3]),
+            out_base=rnd.randrange(24), out_count=rnd.randrange(0, 9),
+            set_base=rnd.randrange(24), set_count=rnd.randrange(0, 6),
+            in_base=rnd.randrange(24), sideset_base=rnd.randrange(24), jmp_pin=rnd.randrange(24),
+            out_shift_right=rnd.random() < .5, in_shift_right=rnd.random() < .5,
+            autopull=rnd.random() < .5, pull_thresh=rnd.randint(1, 32),
+            autopush=rnd.random() < .5, push_thresh=rnd.randint(1, 32),
+            crc_width=rnd.choice([0, 5, 8, 16, 32]), crc_reflect=rnd.random() < .5,
+            crc_tap=rnd.choice(["out", "in"]), match_mask=rnd.getrandbits(24), match_value=rnd.getrandbits(24),
+        )
+        if cfg["crc_width"]:
+            cfg["crc_poly"] = rnd.getrandbits(cfg["crc_width"])
+            cfg["crc_init"] = rnd.getrandbits(cfg["crc_width"])
+        sm = h.lm.configure(n, prog, 0, **cfg)
+        sm.cfg.sideset_bits = rnd.randint(0, 2)
+        sm.cfg.sideset_opt = sm.cfg.sideset_bits > 0 and rnd.random() < .5
+        sm.cfg.sideset_pindirs = rnd.random() < .3
+        sm.cfg.wrap_target, sm.cfg.wrap = rnd.randrange(32), rnd.randrange(32)
+        h.start_cfg(n, rnd.randrange(32))
+    h.set_pins(0xFFFFFF, rnd.getrandbits(24), dirs=rnd.getrandbits(24))
+    for n in range(2):
+        for _ in range(rnd.randint(0, 4)):
+            h.put(n, rnd.getrandbits(32))
+
+    class Noise:  # random levels on every pin the chip is not driving
+        def __init__(self):
+            self.v = rnd.getrandbits(24)
+        def drive(self):   # only where the chip is not driving (no contention)
+            oe = h.lm.pin_oe
+            return {p: (self.v >> p) & 1 for p in range(24) if p < 8 or (p >= 16 and not (oe >> p) & 1)}
+        def tick(self, cycle, level):
+            if rnd.random() < .3:
+                self.v ^= 1 << rnd.randrange(24)
+
+    h.lm.devices.append(Noise())
+
+    def host(j, lm):
+        r = rnd.random()
+        n = rnd.randrange(2)
+        if r < .15 and len(lm.sms[n].txf) < 4:
+            return ("put", n, rnd.getrandbits(32))
+        if r < .3 and lm.sms[n].rxf:
+            return ("get", n)
+        return None
+
+    h.run(1500, host, enable=(0, 1))
+    h.compare()

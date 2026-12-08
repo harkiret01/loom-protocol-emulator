@@ -72,6 +72,7 @@ class Loom:
         self.imem = [0] * isa.IMEM_WORDS
         self.sms = [SM() for _ in range(n_sm)]
         self.irq = 0
+        self.irq_snap = self.irq_set = self.irq_clr = 0
         self.pin_out = 0
         self.pin_oe = 0
         self.cycle = 0
@@ -148,7 +149,7 @@ class Loom:
         return v
 
     def _write(self, base, count, value, dirs=False):
-        for i in range(count):
+        for i in range(min(count, isa.NUM_PINS)):
             p = (base + i) % isa.NUM_PINS
             b = (value >> i) & 1
             if dirs:
@@ -159,8 +160,10 @@ class Loom:
     # ---------------------------------------------------------------- run
     def step(self):
         lv_in = self.level
+        self.irq_snap, self.irq_set, self.irq_clr = self.irq, 0, 0
         for sm in self.sms:
             self._step_sm(sm, lv_in)
+        self.irq = (self.irq & ~self.irq_clr | self.irq_set) & 0xFF
         self.level = self._resolve()
         for d in self.devices:
             d.tick(self.cycle, self.level)
@@ -181,8 +184,8 @@ class Loom:
 
     # ---------------------------------------------------------------- one state machine
     def _crc_feed(self, sm, data, n, lsb_first):
-        if not (sm.crc_on and sm.cfg.crc_width):
-            return
+        if not (sm.crc_on and sm.cfg.crc_width) or n > 8:
+            return                     # the CRC unit takes shifts of 1-8 bits per instruction
         w, poly = sm.cfg.crc_width, sm.cfg.crc_poly
         mask = (1 << w) - 1
         order = range(n) if lsb_first else range(n - 1, -1, -1)
@@ -243,9 +246,9 @@ class Loom:
             elif src == 1:
                 ok = ((lv >> ((c.in_base + idx) % isa.NUM_PINS)) & 1) == pol
             elif src == 2:
-                ok = ((self.irq >> (idx & 7)) & 1) == pol
+                ok = ((self.irq_snap >> (idx & 7)) & 1) == pol
                 if ok and pol:
-                    self.irq &= ~(1 << (idx & 7))
+                    self.irq_clr |= 1 << (idx & 7)
             else:
                 ok = (self._read(c.in_base) & c.match_mask) == (c.match_value & c.match_mask)
             done = ok
@@ -254,7 +257,7 @@ class Loom:
             if c.autopush and sm.isr_cnt + n >= c.push_thresh and len(sm.rxf) >= isa.FIFO_DEPTH:
                 done = False
             else:
-                data = {0: self._read(c.in_base), 1: sm.x, 2: sm.y, 3: 0, 4: sm.crc, 6: sm.isr, 7: sm.osr}[src]
+                data = {0: self._read(c.in_base), 1: sm.x, 2: sm.y, 4: sm.crc, 6: sm.isr, 7: sm.osr}.get(src, 0)
                 data &= (1 << n) - 1
                 if c.crc_tap == "in":
                     self._crc_feed(sm, data, n, c.in_shift_right)
@@ -268,11 +271,13 @@ class Loom:
                     sm.isr, sm.isr_cnt = 0, 0
         elif op == isa.OP_OUT:
             dst, n = arg >> 5, (arg & 31) or 32
+            refilled = False
             if c.autopull and sm.osr_cnt >= c.pull_thresh:
                 if not sm.txf:
                     done = False
                 else:
                     self._refill(sm)
+                    refilled = True
             if done:
                 if c.out_shift_right:
                     data = sm.osr & ((1 << n) - 1)
@@ -295,8 +300,8 @@ class Loom:
                     sm.pc, jumped = data & 0x1F, True
                 elif dst == 6:
                     sm.isr, sm.isr_cnt = data, n
-                if c.autopull and sm.osr_cnt >= c.pull_thresh and sm.txf:
-                    self._refill(sm)           # background refill, as soon as data is there
+                if c.autopull and sm.osr_cnt >= c.pull_thresh and sm.txf and not refilled:
+                    self._refill(sm)           # background refill (one FIFO read per cycle at most)
         elif op == isa.OP_PUSHPULL:
             is_pull, cond, block = arg >> 7, (arg >> 6) & 1, (arg >> 5) & 1
             if not is_pull:
@@ -346,18 +351,18 @@ class Loom:
             clear, wait, idx = (arg >> 6) & 1, (arg >> 5) & 1, arg & 7
             bit = 1 << idx
             if clear:
-                self.irq &= ~bit
+                self.irq_clr |= bit
             elif wait:
                 if not sm.irq_wait:
-                    self.irq |= bit
+                    self.irq_set |= bit
                     sm.irq_wait = True
                     done = False
-                elif self.irq & bit:
+                elif self.irq_snap & bit:
                     done = False
                 else:
                     sm.irq_wait = False
             else:
-                self.irq |= bit
+                self.irq_set |= bit
         elif op == isa.OP_SET:
             dst, v = arg >> 5, arg & 31
             if dst == 0:

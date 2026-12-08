@@ -4,7 +4,7 @@ Loom is a small protocol engine for Tiny Tapeout (IHP 130 nm, up to 8×4 tiles).
 
 The execution model follows the Raspberry Pi RP2040's PIO, which is proven and easy to explain. Loom adds four things to it:
 
-1. **A CRC unit in the shifter path.** Any width from 1 to 32, any polynomial, MSB-first or reflected. It is fed by the bits that OUT or IN shift, so a program gets CRC-32 (Ethernet), CRC-16 (USB data) or CRC-5 (USB tokens) at no instruction cost. `set crc, n` starts and stops it; `mov x, crc` reads it.
+1. **A CRC unit in the shifter path.** Any width from 1 to 32, any polynomial, MSB-first or reflected. It is fed by the bits that OUT or IN shift (shifts of 1–8 bits; wider shifts bypass it), so a program gets CRC-32 (Ethernet), CRC-16 (USB data) or CRC-5 (USB tokens) at no instruction cost. `set crc, n` starts and stops it; `mov x, crc` reads it.
 2. **`wait match`:** wait until a masked group of input pins equals a pattern in one instruction (bus idle, sync patterns, SE0 on USB).
 3. **`mov x, status`:** both FIFO levels in one read, so a program can make flow-control decisions.
 4. **Planned, not yet in the model:** a per-SM line coder (NRZI, Manchester, bit stuffing) between OUT/IN and the pins. Together with the CRC unit, that makes low-speed USB and 10BASE-T feasible at a 60 MHz clock.
@@ -61,11 +61,29 @@ Shared state: 8 IRQ flags, the pin output latches and the pin direction latches.
 | `out_base/out_count`, `set_base/set_count`, `in_base`, `sideset_base`, `jmp_pin` | Pin mapping |
 | `out_shift_right`, `in_shift_right` | LSB-first (right) or MSB-first (left) |
 | `autopull`/`pull_thresh`, `autopush`/`push_thresh` | Automatic FIFO transfers at 1–32 bits |
-| `crc_width`, `crc_poly`, `crc_init`, `crc_reflect`, `crc_tap` (out/in) | CRC unit |
+| `crc_width`, `crc_poly`, `crc_init`, `crc_reflect`, `crc_tap` (out/in) | CRC unit (takes OUT or IN shifts of 1–8 bits) |
 | `match_mask`, `match_value` | `wait match` |
 | `wrap_target`, `wrap`, side-set setup | From the assembled program |
 
-## Host port (to decide for the RTL)
+## RTL register map (`rtl/loom_core.v`)
+
+| Address | Register |
+|---|---|
+| `0x00–0x1F` | Instruction memory |
+| `0x20 + 0x10·n` | SM n: +0 CTRL (bit 0 enable, bit 1 restart), +1 CLKDIV, +2 PINCTRL, +3 EXECCTRL, +4 SHIFTCTRL, +5 CRC_POLY, +6 CRC_INIT, +7 MATCH_MASK, +8 MATCH_VALUE, +9 TX FIFO (write), +10 RX FIFO (read pops), +11 STATUS |
+| `0x40` / `0x41` | PIN_OUT / PIN_OE |
+| `0x42` | IRQ (read; write 1 to clear) |
+| `0x43` | Pin levels (read) |
+| `0x44` | GO: start several SMs in the same cycle |
+
+**Field layouts:**
+- **PINCTRL:** out_base[4:0], out_count[9:5], set_base[14:10], set_count[19:15], in_base[24:20], sideset_base[29:25].
+- **EXECCTRL:** jmp_pin[4:0], wrap_target[9:5], wrap[14:10], sideset_bits[16:15], sideset_opt[17], sideset_pindirs[18], start_pc[23:19].
+- **SHIFTCTRL:** out_right[0], in_right[1], autopull[2], autopush[3], pull_thresh[9:4], push_thresh[15:10], crc_reflect[16], crc_tap_in[17], crc_width[23:18].
+
+**Same-cycle conflicts:** when two SMs write the same pin in one cycle, the higher-numbered SM wins. For IRQ flags, a set wins over a clear. Every SM sees pins and IRQ flags as they were at the start of the cycle.
+
+## Host port (to decide for the Tiny Tapeout wrapper)
 
 On the Tiny Tapeout board the host is the RP2040. A proposed SPI target on `ui_in[3:0]` (SCK, CS, MOSI) and `uo_out[7]` (MISO) would carry register writes, instruction-memory writes, FIFO push/pop and enable bits. That leaves `ui_in[7:4]`, `uo_out[6:0]` and all eight `uio` pins for protocols.
 

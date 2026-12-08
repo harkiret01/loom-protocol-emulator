@@ -10,9 +10,13 @@ Loom speaks serial protocols from firmware. A few tiny state machines run timing
 - **Programs:** [`programs/`](programs/): `uart_tx`, `uart_rx`, `spi_mode0`, `i2c`
 - **Protocol models** written independently of the engine (UART decoder, SPI target, I2C target with clock stretching): [`loom/devices.py`](loom/devices.py)
 
+- **RTL** (Verilog): [`rtl/`](rtl/): `loom_core` (register bus, instruction memory, pins, IRQs), `loom_sm` (one state machine), `loom_fifo`
+- **RTL vs model:** [`tb/compare.py`](tb/compare.py) runs each scenario on the model with live device models, records what the devices drive, replays it to the RTL in Icarus Verilog, and compares the full state after every clock: pins, IRQs, and each SM's PC, X, Y, ISR/OSR and counts, CRC, delay and FIFO levels.
+
 ```bash
-pip install pytest
-python3 -m pytest -q tests      # 21 tests
+pip install pytest                       # plus Icarus Verilog for tb/
+python3 -m pytest -q tests tb            # 38 tests
+LOOM_FUZZ=300 python3 -m pytest -q tb -k random     # more random-program seeds
 ```
 
 ## Status
@@ -23,6 +27,7 @@ python3 -m pytest -q tests      # 21 tests
 | UART TX/RX (incl. ±3 % baud error, framing error), SPI mode 0 full duplex, I2C write/read/repeated start/NACK/clock stretching | passing against independent protocol models |
 | CRC unit (CRC-32, CRC-16/CCITT, CRC-5/USB, CRC-8) | passing against the standard check values |
 | Line coder (NRZI / Manchester / bit stuffing) | planned |
-| Verilog RTL + cycle-by-cycle comparison with the model | next |
-| Tiny Tapeout flow (IHP 130 nm), precheck | after RTL |
+| Verilog RTL (2 SMs) | matches the model cycle for cycle: UART TX/RX, SPI, I2C with clock stretching, CRC-32, 300 random-program runs |
+| Size (Yosys, generic gates) | about 21.5k cells, including about 1.9k flip-flops (after limiting the CRC to 8 bits per instruction and sharing one pin-write path; first version was 73k) |
+| Host port + Tiny Tapeout wrapper (`tt_um_…`), GDS flow on GitHub Actions | next |
 | USB low-speed / 10BASE-T demos | stretch |

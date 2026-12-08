@@ -112,10 +112,11 @@ def test_crc_unit_standard_checks(name, width, poly, init, reflect, xorout, chec
     """Shifting "123456789" out through the CRC tap gives each standard's check value."""
     lm = Loom()
     p = assemble("""
+        out x, 32              ; first word: number of bytes - 1
         set crc, 1             ; reset to crc_init and start accumulating
     loop:
         out null, 8
-        jmp !osre loop
+        jmp x-- loop
         mov isr, crc
         push
         irq wait 0
@@ -125,6 +126,7 @@ def test_crc_unit_standard_checks(name, width, poly, init, reflect, xorout, chec
                  out_shift_right=reflect, autopull=True, pull_thresh=8)
     data = b"123456789"
     lm.sms[0].enabled = True
+    lm.put(0, len(data) - 1)
     for b in data:
         lm.run_until(lambda: lm.put(0, b if reflect else b << 24))
     lm.run_until(lambda: lm.sms[0].rxf, limit=200)

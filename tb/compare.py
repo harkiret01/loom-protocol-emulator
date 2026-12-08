@@ -1,0 +1,137 @@
+"""Run the same scenario on the Python model and on the RTL (Icarus Verilog), compare every cycle.
+
+The model runs live with the device models (UART, SPI, I2C targets). What the devices drive on the
+pins each cycle is recorded and replayed to the RTL, together with the host's register writes, so
+the RTL sees exactly what the model saw. Then the full state is compared after every clock edge:
+pin latches, IRQ flags and, for each state machine, PC, X, Y, ISR/OSR and their counts, CRC,
+delay counter and FIFO levels; plus every word the host reads from an RX FIFO.
+"""
+import os
+import subprocess
+import tempfile
+
+from loom import isa
+from loom.model import Loom
+
+ROOT = os.path.join(os.path.dirname(__file__), "..")
+RTL = ["rtl/loom_fifo.v", "rtl/loom_sm.v", "rtl/loom_core.v"]
+FIELDS = ["pc", "x", "y", "isr", "isr_cnt", "osr", "osr_cnt", "crc", "delay", "tx", "rx"]
+
+
+def pack_cfg(c, start_pc):
+    pinctrl = c.out_base | c.out_count << 5 | c.set_base << 10 | c.set_count << 15 | c.in_base << 20 | c.sideset_base << 25
+    execctrl = (c.jmp_pin | c.wrap_target << 5 | c.wrap << 10 | c.sideset_bits << 15 | c.sideset_opt << 17
+                | c.sideset_pindirs << 18 | start_pc << 19)
+    shiftctrl = (c.out_shift_right | c.in_shift_right << 1 | c.autopull << 2 | c.autopush << 3
+                 | (c.pull_thresh & 63) << 4 | (c.push_thresh & 63) << 10 | c.crc_reflect << 16
+                 | (c.crc_tap == "in") << 17 | c.crc_width << 18)
+    return pinctrl, execctrl, shiftctrl
+
+
+class Harness:
+    def __init__(self, n_sm=2):
+        self.lm = Loom(n_sm)
+        self.lines = []
+        self.setup_lines = 0
+        self.reads = []          # values the model returned for host reads, in order
+
+    # ---- setup (before the state machines start)
+    def _bus(self, addr, data=0, we=1, re=0, ext=0xFFFFFF):
+        self.lines.append((ext, we, re, addr, data & 0xFFFFFFFF))
+
+    def load(self, prog, offset=0):
+        self.lm.load(prog, offset)
+        for i in range(len(prog.words)):
+            self._bus(offset + i, self.lm.imem[offset + i])
+
+    def configure(self, n, prog, offset=0, **cfg):
+        sm = self.lm.configure(n, prog, offset, **cfg)
+        self.start_cfg(n, offset)
+        return sm
+
+    def start_cfg(self, n, start_pc):
+        c = self.lm.sms[n].cfg
+        base = 0x20 + 0x10 * n
+        pinctrl, execctrl, shiftctrl = pack_cfg(c, start_pc)
+        for k, v in [(1, c.clkdiv), (2, pinctrl), (3, execctrl), (4, shiftctrl), (5, c.crc_poly),
+                     (6, c.crc_init), (7, c.match_mask), (8, c.match_value), (0, 2)]:
+            self._bus(base + k, v)
+        self.lm.sms[n].pc = start_pc
+        self.lm.sms[n].crc = c.crc_init
+
+    def set_pins(self, mask, value, dirs=None):
+        self.lm.set_pins(mask, value, dirs)
+        self._bus(0x40, self.lm.pin_out)
+        self._bus(0x41, self.lm.pin_oe)
+
+    def put(self, n, word):
+        assert self.lm.put(n, word)
+        self._bus(0x20 + 0x10 * n + 9, word)
+
+    # ---- run
+    def run(self, cycles, host=None, enable=(0,)):
+        lm = self.lm
+        self._bus(0x44, sum(1 << n for n in enable))
+        for n in enable:
+            lm.sms[n].enabled = True
+        self.setup_lines = len(self.lines)
+        lm.level = lm._resolve()
+        self.model_states = []
+        for j in range(cycles):
+            ext = 0xFFFFFF
+            drive = {}
+            for d in lm.devices:
+                for p, v in d.drive().items():
+                    drive[p] = min(v, drive.get(p, 1))
+            for p, v in drive.items():
+                if v == 0:
+                    ext &= ~(1 << p)
+            op = host(j, lm) if host else None          # decided on the state before this step
+            lm.step()
+            line = [ext, 0, 0, 0, 0]
+            if op and op[0] == "put":
+                assert lm.put(op[1], op[2])
+                line = [ext, 1, 0, 0x20 + 0x10 * op[1] + 9, op[2]]
+            elif op and op[0] == "get":
+                self.reads.append(lm.get(op[1]))
+                line = [ext, 0, 1, 0x20 + 0x10 * op[1] + 10, 0]
+            self.lines.append(tuple(line))
+            self.model_states.append(self.snapshot())
+
+    def snapshot(self):
+        lm = self.lm
+        st = [lm.pin_out & 0xFFFFFF, lm.pin_oe & 0xFFFFFF, lm.irq]
+        for sm in lm.sms:
+            st += [sm.pc, sm.x, sm.y, sm.isr, sm.isr_cnt, sm.osr, sm.osr_cnt, sm.crc, sm.delay, len(sm.txf), len(sm.rxf)]
+        return st
+
+    # ---- RTL
+    def run_rtl(self, keep=None):
+        d = keep or tempfile.mkdtemp(prefix="loom_cmp_")
+        stim, dump, vvp = (os.path.join(d, f) for f in ("stim.hex", "dump.txt", "sim.vvp"))
+        with open(stim, "w") as f:
+            for ext, we, re_, addr, data in self.lines:
+                f.write(f"{ext:06x}{we:02x}{re_:02x}{addr:02x}{data:08x}\n")
+        subprocess.run(["iverilog", "-g2012", "-o", vvp, "tb/tb.v"] + RTL, cwd=ROOT, check=True)
+        subprocess.run(["vvp", "-n", vvp, f"+stim={stim}", f"+dump={dump}", f"+n={len(self.lines)}"],
+                       cwd=ROOT, check=True, stdout=subprocess.DEVNULL)
+        states, reads = [], []
+        for line in open(dump):
+            if line.startswith("R "):
+                reads.append(int(line.split()[1], 16))
+            else:
+                t = [v.replace("x", "0").replace("z", "0") for v in line.split()]   # X only before setup ends
+                states.append([int(t[0], 16), int(t[1], 16), int(t[2], 16)] +
+                              [int(v, 16) if i % 11 < 9 else int(v) for i, v in enumerate(t[3:])])
+        return states[self.setup_lines:], reads
+
+    def compare(self):
+        rtl, reads = self.run_rtl()
+        names = ["pin_out", "pin_oe", "irq"] + [f"sm{n}.{f}" for n in range(len(self.lm.sms)) for f in FIELDS]
+        for k, (m, r) in enumerate(zip(self.model_states, rtl)):
+            if m != r:
+                diff = [f"{n}: model {a:#x} rtl {b:#x}" for n, a, b in zip(names, m, r) if a != b]
+                raise AssertionError(f"cycle {k}: " + "; ".join(diff))
+        assert len(rtl) == len(self.model_states), (len(rtl), len(self.model_states))
+        assert reads == self.reads, (reads, self.reads)
+        return len(rtl)
