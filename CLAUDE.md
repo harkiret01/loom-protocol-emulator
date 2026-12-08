@@ -14,3 +14,4 @@ Loom is a Tiny Tapeout entry (IHP 130 nm, 8x4 tiles, 60 MHz) for Jane Street's p
 - Never weaken a test, the comparison, the coverage bins or the PPA budget to get a pass.
 - Area never grows silently: the commit message states the cell count before and after.
 - No mention of AI tools in commits, docs or code.
+- The role files in `.claude/agents/` and this file change only when the project owner asks; a builder never edits the instructions of the agents that review it.
