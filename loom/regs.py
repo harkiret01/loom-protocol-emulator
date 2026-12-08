@@ -20,7 +20,8 @@ def pack_cfg(c, start_pc):
                 | c.sideset_pindirs << 18 | start_pc << 19)
     shiftctrl = (c.out_shift_right | c.in_shift_right << 1 | c.autopull << 2 | c.autopush << 3
                  | (c.pull_thresh & 63) << 4 | (c.push_thresh & 63) << 10 | c.crc_reflect << 16
-                 | (c.crc_tap == "in") << 17 | c.crc_width << 18)
+                 | (c.crc_tap == "in") << 17 | c.crc_width << 18 | c.nrzi_out << 24 | c.nrzi_in << 25
+                 | (c.stuff_n & 7) << 26)
     return pinctrl, execctrl, shiftctrl
 
 

@@ -36,6 +36,9 @@ class SMConfig:
     crc_init: int = 0
     crc_reflect: bool = False       # True: LSB-first CRC (Ethernet, USB); False: MSB-first
     crc_tap: str = "out"            # which shifter feeds the CRC: "out", "in"
+    nrzi_out: bool = False          # line coder on 1-bit OUT PINS: a 0 bit toggles the line, a 1 keeps it (USB)
+    nrzi_in: bool = False           # line coder on 1-bit IN PINS: bit = 1 if the line did not change
+    stuff_n: int = 0                # bit stuffing: after n ones insert (TX) / drop (RX) one 0; 0 = off
     match_mask: int = 0             # WAIT MATCH: wait until (pins >> in_base) & mask == value
     match_value: int = 0
     # filled in from the program by Loom.configure()
@@ -62,6 +65,10 @@ class SM:
     delay: int = 0
     div_cnt: int = 0
     irq_wait: bool = False
+    tx_line: int = 1                # line coder state
+    tx_ones: int = 0
+    rx_prev: int = 1
+    rx_ones: int = 0
     txf: deque = field(default_factory=deque)   # host -> engine
     rxf: deque = field(default_factory=deque)   # engine -> host
     stalls: int = 0
@@ -258,6 +265,28 @@ class Loom:
             else:
                 ok = (self._read(c.in_base) & c.match_mask) == (c.match_value & c.match_mask)
             done = ok
+        elif op == isa.OP_IN and (arg >> 5) == 0 and (arg & 31) == 1 and (c.nrzi_in or c.stuff_n):
+            # 1-bit IN PINS through the line decoder
+            raw = (lv >> (c.in_base % isa.NUM_PINS)) & 1
+            stuffed = c.stuff_n and sm.rx_ones >= c.stuff_n
+            if not stuffed and c.autopush and sm.isr_cnt + 1 >= c.push_thresh and len(sm.rxf) >= isa.FIFO_DEPTH:
+                done = False
+            else:
+                b = int(raw == sm.rx_prev) if c.nrzi_in else raw
+                sm.rx_prev = raw
+                if stuffed:
+                    sm.rx_ones = 0                   # stuffed bit: dropped; the instruction repeats
+                    jumped = True
+                    self.coverage["coder.rx_stuff"] = self.coverage.get("coder.rx_stuff", 0) + 1
+                else:
+                    sm.rx_ones = sm.rx_ones + 1 if b else 0
+                    if c.crc_tap == "in":
+                        self._crc_feed(sm, b, 1, True)
+                    sm.isr = ((sm.isr >> 1) | (b << 31)) if c.in_shift_right else ((sm.isr << 1) | b) & M32
+                    sm.isr_cnt = min(32, sm.isr_cnt + 1)
+                    if c.autopush and sm.isr_cnt >= c.push_thresh:
+                        sm.rxf.append(sm.isr)
+                        sm.isr, sm.isr_cnt = 0, 0
         elif op == isa.OP_IN:
             src, n = arg >> 5, (arg & 31) or 32
             if c.autopush and sm.isr_cnt + n >= c.push_thresh and len(sm.rxf) >= isa.FIFO_DEPTH:
@@ -275,6 +304,14 @@ class Loom:
                 if c.autopush and sm.isr_cnt >= c.push_thresh:
                     sm.rxf.append(sm.isr)
                     sm.isr, sm.isr_cnt = 0, 0
+        elif op == isa.OP_OUT and (arg >> 5) == 0 and (arg & 31) == 1 and c.stuff_n and sm.tx_ones >= c.stuff_n:
+            # stuffed 0 bit: no data consumed, the instruction repeats
+            sm.tx_ones = 0
+            v = (1 - sm.tx_line) if c.nrzi_out else 0
+            sm.tx_line = v
+            self._write(c.out_base, min(1, c.out_count), v)
+            jumped = True                            # pc unchanged
+            self.coverage["coder.tx_stuff"] = self.coverage.get("coder.tx_stuff", 0) + 1
         elif op == isa.OP_OUT:
             dst, n = arg >> 5, (arg & 31) or 32
             refilled = False
@@ -294,7 +331,12 @@ class Loom:
                 sm.osr_cnt = min(32, sm.osr_cnt + n)
                 if c.crc_tap == "out":
                     self._crc_feed(sm, data, n, c.out_shift_right)
-                if dst == 0:
+                if dst == 0 and n == 1 and (c.nrzi_out or c.stuff_n):
+                    sm.tx_ones = sm.tx_ones + 1 if data else 0
+                    v = (sm.tx_line if data else 1 - sm.tx_line) if c.nrzi_out else data
+                    sm.tx_line = v
+                    self._write(c.out_base, min(1, c.out_count), v)
+                elif dst == 0:
                     self._write(c.out_base, min(n, c.out_count), data)
                 elif dst == 1:
                     sm.x = data

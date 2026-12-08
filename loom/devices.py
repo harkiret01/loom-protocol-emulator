@@ -182,3 +182,55 @@ class I2cTarget:
                     self._load_read_bit()
                 else:
                     self.state = "idle"
+
+
+# ---- USB-style line coding, written from the USB 2.0 spec (7.1.8, 7.1.9), independent of the engine
+
+def usb_line_bits(data, stuff=6, idle=1):
+    """Bytes (LSB first) -> line levels per bit time: bit stuffing, then NRZI (0 = transition)."""
+    bits, ones = [], 0
+    for byte in data:
+        for i in range(8):
+            b = (byte >> i) & 1
+            bits.append(b)
+            ones = ones + 1 if b else 0
+            if ones == stuff:
+                bits.append(0)
+                ones = 0
+    line, out = idle, []
+    for b in bits:
+        if b == 0:
+            line ^= 1
+        out.append(line)
+    return out, len(bits) - 8 * len(data)
+
+
+def usb_decode_levels(levels, stuff=6, idle=1):
+    """Line levels per bit time -> bytes (undo NRZI, drop stuffed bits)."""
+    bits, prev, ones, skip = [], idle, 0, False
+    for lv in levels:
+        b = int(lv == prev)
+        prev = lv
+        if skip:
+            skip = False
+            continue
+        bits.append(b)
+        ones = ones + 1 if b else 0
+        if ones == stuff:
+            skip, ones = True, 0
+    return [sum(bits[8 * k + i] << i for i in range(8)) for k in range(len(bits) // 8)]
+
+
+class LineSource:
+    """Drives a list of line levels on a pin, bit_cycles each, after `start` idle cycles."""
+
+    def __init__(self, pin, bit_cycles, levels, start=40, idle=1):
+        self.pin, self.idle = pin, idle
+        self.wave = [idle] * start + [v for v in levels for _ in range(bit_cycles)]
+        self.now = 0
+
+    def drive(self):
+        return {self.pin: self.wave[self.now] if self.now < len(self.wave) else self.idle}
+
+    def tick(self, cycle, level):
+        self.now = cycle + 1

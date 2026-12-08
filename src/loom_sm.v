@@ -10,7 +10,7 @@ module loom_sm (
     input  wire [15:0] clkdiv,
     input  wire [29:0] pinctrl,
     input  wire [23:0] execctrl,
-    input  wire [23:0] shiftctrl,
+    input  wire [28:0] shiftctrl,
     input  wire [31:0] crc_poly,
     input  wire [31:0] crc_init,
     input  wire [23:0] match_mask,
@@ -48,6 +48,8 @@ module loom_sm (
     wire [5:0] pull_th = shiftctrl[9:4], push_th = shiftctrl[15:10];
     wire       crc_reflect = shiftctrl[16], crc_tap_in = shiftctrl[17];
     wire [5:0] crc_width = shiftctrl[23:18];
+    wire       nrzi_out = shiftctrl[24], nrzi_in = shiftctrl[25];
+    wire [2:0] stuff_n = shiftctrl[28:26];
 
     // ---------------------------------------------------------------- FIFOs
     reg  tx_pop, rx_push;
@@ -63,6 +65,8 @@ module loom_sm (
     reg [4:0]  pc;
     reg [15:0] div_cnt;
     reg        crc_on, irq_wait;
+    reg        tx_line, rx_prev;      // line coder state
+    reg [2:0]  tx_ones, rx_ones;
     assign pc_o = pc;
 
     // ---------------------------------------------------------------- helpers
@@ -160,6 +164,8 @@ module loom_sm (
     reg [31:0] n_x, n_y, n_isr, n_osr, n_crc;
     reg [5:0]  n_isr_cnt, n_osr_cnt;
     reg        n_crc_on, n_irq_wait;
+    reg        n_tx_line, n_rx_prev, coded, stuffed, cb;
+    reg [2:0]  n_tx_ones, n_rx_ones;
     reg [31:0] data, v;
     reg [47:0] pw;
     reg        take;
@@ -173,6 +179,8 @@ module loom_sm (
         done = 1'b1; jumped = 1'b0; refilled = 1'b0;
         n_pc = pc; n_x = x; n_y = y; n_isr = isr; n_osr = osr; n_crc = crc;
         n_isr_cnt = isr_cnt; n_osr_cnt = osr_cnt; n_crc_on = crc_on; n_irq_wait = irq_wait;
+        n_tx_line = tx_line; n_rx_prev = rx_prev; n_tx_ones = tx_ones; n_rx_ones = rx_ones;
+        coded = 0; stuffed = 0; cb = 0;
         out_mask = 0; out_val = 0; oe_mask = 0; oe_val = 0;
         irq_set = 0; irq_clr = 0;
         tx_pop = 0; rx_push = 0; rx_wdata = 0;
@@ -213,7 +221,28 @@ module loom_sm (
                 endcase
             end
             3'd2: begin // IN
-                if (autopush && (isr_cnt + cnt >= push_th) && rx_full) done = 1'b0;
+                coded   = (arg[7:5] == 3'd0) && (arg[4:0] == 5'd1) && (nrzi_in || stuff_n != 0);
+                stuffed = coded && stuff_n != 0 && rx_ones >= stuff_n;
+                if (coded) begin
+                    if (!stuffed && autopush && (isr_cnt + 6'd1 >= push_th) && rx_full) done = 1'b0;
+                    else begin
+                        cb = nrzi_in ? (pins_in[0] == rx_prev) : pins_in[0];
+                        n_rx_prev = pins_in[0];
+                        if (stuffed) begin
+                            n_rx_ones = 0; jumped = 1'b1;          // dropped; the instruction repeats
+                        end else begin
+                            n_rx_ones = cb ? rx_ones + 1'b1 : 3'd0;
+                            data = {31'd0, cb};
+                            if (crc_tap_in) begin crc_go = 1'b1; crc_lsb = 1'b1; end
+                            n_isr = in_right ? {cb, isr[31:1]} : {isr[30:0], cb};
+                            n_isr_cnt = (isr_cnt >= 6'd32) ? 6'd32 : isr_cnt + 1'b1;
+                            if (autopush && n_isr_cnt >= push_th) begin
+                                rx_push = 1'b1; rx_wdata = n_isr; n_isr = 0; n_isr_cnt = 0;
+                            end
+                        end
+                    end
+                end
+                else if (autopush && (isr_cnt + cnt >= push_th) && rx_full) done = 1'b0;
                 else begin
                     case (arg[7:5])
                         3'd0: data = pins_in;
@@ -236,7 +265,16 @@ module loom_sm (
                 end
             end
             3'd3: begin // OUT
+                coded   = (arg[7:5] == 3'd0) && (arg[4:0] == 5'd1) && (nrzi_out || stuff_n != 0);
+                stuffed = coded && stuff_n != 0 && tx_ones >= stuff_n;
                 v = osr;
+                if (stuffed) begin                          // stuffed 0: no data used, the instruction repeats
+                    n_tx_ones = 0;
+                    cb = nrzi_out ? !tx_line : 1'b0;
+                    n_tx_line = cb;
+                    wr_en = (out_count != 0); wr_base = out_base; wr_cnt = 6'd1; wr_data = {31'd0, cb};
+                    jumped = 1'b1;
+                end else begin
                 n_osr_cnt = osr_cnt;
                 if (autopull && osr_cnt >= pull_th) begin
                     if (tx_empty) done = 1'b0;
@@ -253,7 +291,12 @@ module loom_sm (
                     n_osr_cnt = (n_osr_cnt + cnt > 32) ? 6'd32 : n_osr_cnt + cnt;
                     if (!crc_tap_in) begin crc_go = 1'b1; crc_lsb = out_right; end
                     case (arg[7:5])
-                        3'd0: begin
+                        3'd0: if (coded) begin
+                            n_tx_ones = data[0] ? tx_ones + 1'b1 : 3'd0;
+                            cb = nrzi_out ? (data[0] ? tx_line : !tx_line) : data[0];
+                            n_tx_line = cb;
+                            wr_en = (out_count != 0); wr_base = out_base; wr_cnt = 6'd1; wr_data = {31'd0, cb};
+                        end else begin
                             wr_en = 1'b1; wr_base = out_base; wr_data = data;
                             wr_cnt = (cnt < out_count) ? cnt : {1'b0, out_count};
                         end
@@ -270,6 +313,7 @@ module loom_sm (
                     if (autopull && n_osr_cnt >= pull_th && !tx_empty && !refilled) begin
                         tx_pop = 1'b1; n_osr = tx_rdata; n_osr_cnt = 0;   // background refill
                     end
+                end
                 end
             end
             3'd4: begin // PUSH / PULL
@@ -364,6 +408,7 @@ module loom_sm (
         if (!rst_n || restart) begin
             pc <= start_pc; x <= 0; y <= 0; isr <= 0; osr <= 0; isr_cnt <= 0; osr_cnt <= 6'd32;
             crc <= crc_init; crc_on <= 1'b0; delay <= 0; div_cnt <= 0; irq_wait <= 1'b0;
+            tx_line <= 1'b1; rx_prev <= 1'b1; tx_ones <= 0; rx_ones <= 0;
         end else if (enable) begin
             div_cnt <= tick ? 16'd0 : div_cnt + 16'd1;
             if (tick) begin
@@ -373,6 +418,7 @@ module loom_sm (
                     pc <= n_pc; x <= n_x; y <= n_y; isr <= n_isr; osr <= n_osr;
                     isr_cnt <= n_isr_cnt; osr_cnt <= n_osr_cnt; crc <= n_crc;
                     crc_on <= n_crc_on; irq_wait <= n_irq_wait;
+                    tx_line <= n_tx_line; rx_prev <= n_rx_prev; tx_ones <= n_tx_ones; rx_ones <= n_rx_ones;
                     if (done) delay <= dly_val;
                 end
             end

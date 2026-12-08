@@ -1,0 +1,8 @@
+.program nrzi_rx
+; USB-style serial receiver: the line decoder undoes NRZI and drops stuffed bits
+; (nrzi_in = 1, stuff_n = 6), autopush 8, shift right. One bit = 8 instruction cycles.
+    wait 0 pin 0          ; first edge of the packet (SYNC starts with a 0: the line toggles low)
+    nop           [3]     ; to the middle of the bit
+.wrap_target
+    in pins, 1    [7]
+.wrap

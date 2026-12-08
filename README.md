@@ -7,7 +7,7 @@ Loom speaks serial protocols from firmware. A few tiny state machines run timing
 - **Spec:** [`docs/ISA.md`](docs/ISA.md)
 - **Reference model** (cycle-accurate, Python): [`loom/model.py`](loom/model.py); the RTL will be checked against it cycle by cycle
 - **Assembler:** [`loom/asm.py`](loom/asm.py)
-- **Programs:** [`programs/`](programs/): `uart_tx`, `uart_rx`, `spi_mode0`, `i2c`
+- **Programs:** [`programs/`](programs/): `uart_tx`, `uart_rx`, `spi_mode0`, `i2c`, `nrzi_tx`, `nrzi_rx`
 - **Protocol models** written independently of the engine (UART decoder, SPI target, I2C target with clock stretching): [`loom/devices.py`](loom/devices.py)
 
 - **RTL** (Verilog): [`rtl/`](rtl/): `loom_core` (register bus, instruction memory, pins, IRQs), `loom_sm` (one state machine), `loom_fifo`
@@ -26,7 +26,7 @@ LOOM_FUZZ=300 python3 -m pytest -q tb -k random     # more random-program seeds
 | ISA v0, model, assembler | done |
 | UART TX/RX (incl. ±3 % baud error, framing error), SPI mode 0 full duplex, I2C write/read/repeated start/NACK/clock stretching | passing against independent protocol models |
 | CRC unit (CRC-32, CRC-16/CCITT, CRC-5/USB, CRC-8) | passing against the standard check values |
-| Line coder (NRZI / Manchester / bit stuffing) | planned |
+| Line coder (NRZI + bit stuffing, USB-style) | model, RTL and tests: transmit and receive checked against an independent USB line-coding model; RTL loopback matches the model |
 | Verilog RTL (2 SMs) | matches the model cycle for cycle: UART TX/RX, SPI, I2C with clock stretching, CRC-32, 300 random-program runs |
 | Size (Yosys, generic gates) | about 21.5k cells, including about 1.9k flip-flops (after limiting the CRC to 8 bits per instruction and sharing one pin-write path; first version was 73k) |
 | Host SPI port + Tiny Tapeout top level (`tt_um_harkiret01_loom`) | chip-level cocotb tests through the pins pass: register readback, UART loopback between the two SMs, SPI against a target |

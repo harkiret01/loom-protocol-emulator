@@ -7,7 +7,10 @@ The execution model follows the Raspberry Pi RP2040's PIO, which is proven and e
 1. **A CRC unit in the shifter path.** Any width from 1 to 32, any polynomial, MSB-first or reflected. It is fed by the bits that OUT or IN shift (shifts of 1–8 bits; wider shifts bypass it), so a program gets CRC-32 (Ethernet), CRC-16 (USB data) or CRC-5 (USB tokens) at no instruction cost. `set crc, n` starts and stops it; `mov x, crc` reads it.
 2. **`wait match`:** wait until a masked group of input pins equals a pattern in one instruction (bus idle, sync patterns, SE0 on USB).
 3. **`mov x, status`:** both FIFO levels in one read, so a program can make flow-control decisions.
-4. **Planned, not yet in the model:** a per-SM line coder (NRZI, Manchester, bit stuffing) between OUT/IN and the pins. Together with the CRC unit, that makes low-speed USB and 10BASE-T feasible at a 60 MHz clock.
+4. **A line coder** on 1-bit `out pins` / `in pins`:
+   - NRZI encode and decode: a 0 toggles the line and a 1 keeps it, as in USB.
+   - Bit stuffing: after n ones, TX inserts a 0 and RX drops one bit. A stuffed bit takes the full time of a normal bit: the instruction runs, including its delay, but consumes or produces no data and repeats.
+   - Together with the CRC unit (which sees only the data bits), this makes USB-style links firmware programs (`programs/nrzi_tx.loom`, `programs/nrzi_rx.loom`).
 
 ## Machine state
 
@@ -62,6 +65,7 @@ Shared state: 8 IRQ flags, the pin output latches and the pin direction latches.
 | `out_shift_right`, `in_shift_right` | LSB-first (right) or MSB-first (left) |
 | `autopull`/`pull_thresh`, `autopush`/`push_thresh` | Automatic FIFO transfers at 1–32 bits |
 | `crc_width`, `crc_poly`, `crc_init`, `crc_reflect`, `crc_tap` (out/in) | CRC unit (takes OUT or IN shifts of 1–8 bits) |
+| `nrzi_out`, `nrzi_in`, `stuff_n` (0 = off, 1–7) | Line coder on 1-bit OUT PINS / IN PINS |
 | `match_mask`, `match_value` | `wait match` |
 | `wrap_target`, `wrap`, side-set setup | From the assembled program |
 
@@ -79,7 +83,7 @@ Shared state: 8 IRQ flags, the pin output latches and the pin direction latches.
 **Field layouts:**
 - **PINCTRL:** out_base[4:0], out_count[9:5], set_base[14:10], set_count[19:15], in_base[24:20], sideset_base[29:25].
 - **EXECCTRL:** jmp_pin[4:0], wrap_target[9:5], wrap[14:10], sideset_bits[16:15], sideset_opt[17], sideset_pindirs[18], start_pc[23:19].
-- **SHIFTCTRL:** out_right[0], in_right[1], autopull[2], autopush[3], pull_thresh[9:4], push_thresh[15:10], crc_reflect[16], crc_tap_in[17], crc_width[23:18].
+- **SHIFTCTRL:** out_right[0], in_right[1], autopull[2], autopush[3], pull_thresh[9:4], push_thresh[15:10], crc_reflect[16], crc_tap_in[17], crc_width[23:18], nrzi_out[24], nrzi_in[25], stuff_n[28:26].
 
 **Same-cycle conflicts:** when two SMs write the same pin in one cycle, the higher-numbered SM wins. For IRQ flags, a set wins over a clear. Every SM sees pins and IRQ flags as they were at the start of the cycle.
 

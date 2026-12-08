@@ -1,0 +1,7 @@
+.program nrzi_tx
+; USB-style serial transmitter: bytes LSB first, NRZI + bit stuffing done by the line coder
+; (nrzi_out = 1, stuff_n = 6), autopull 8, shift right. One bit = 8 instruction cycles.
+; Low-speed USB (1.5 Mbit/s) at 60 MHz: clkdiv 5 (8 x 5 = 40 clocks per bit).
+.wrap_target
+    out pins, 1   [7]
+.wrap

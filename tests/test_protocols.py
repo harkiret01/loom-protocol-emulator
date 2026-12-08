@@ -99,3 +99,42 @@ def test_i2c_clock_stretching():
     assert i2c.write(0x3C, [0x00, 0x42])
     assert tgt.mem[0] == 0x42
     assert lm.cycle - t0 > 3 * 200          # the controller really waited
+
+
+USB_PACKET = [0x80, 0xC3, 0xFF, 0xFF, 0x00, 0x7E, 0xFC, 0x3F, 0xA5]   # SYNC, DATA0, data with long runs of ones
+
+
+def test_nrzi_bit_stuffing_transmit_matches_usb_line_coding():
+    from loom.devices import usb_line_bits, usb_decode_levels
+    lm = Loom()
+    p = host.program("nrzi_tx")
+    lm.load(p)
+    lm.configure(0, p, out_base=16, autopull=True, pull_thresh=8, nrzi_out=True, stuff_n=6)
+    lm.set_pins(1 << 16, 1 << 16, dirs=1 << 16)
+    lm.sms[0].enabled = True
+    for b in USB_PACKET:
+        lm.run_until(lambda: lm.put(0, b))
+    lm.run_until(lambda: not lm.sms[0].txf)
+    lm.run(8 * 20)
+    expected, nstuff = usb_line_bits(USB_PACKET)
+    assert nstuff >= 4
+    line = [(lv >> 16) & 1 for lv in lm.trace]
+    first = next(i for i, v in enumerate(line) if v == 0)            # first transition (SYNC)
+    sampled = [line[first + 8 * k + 4] for k in range(len(expected))]
+    assert sampled == expected
+    assert usb_decode_levels(sampled)[:len(USB_PACKET)] == USB_PACKET
+
+
+def test_nrzi_bit_stuffing_receive():
+    from loom.devices import usb_line_bits, LineSource
+    levels, _ = usb_line_bits(USB_PACKET)
+    lm = Loom()
+    p = host.program("nrzi_rx")
+    lm.load(p)
+    lm.configure(0, p, in_base=17, autopush=True, push_thresh=8, nrzi_in=True, stuff_n=6)
+    lm.devices.append(LineSource(17, 8, levels))
+    lm.sms[0].enabled = True
+    got = []
+    lm.run_until(lambda: (got.extend(w >> 24 for w in iter(lambda: lm.get(0), None)) or len(got) >= len(USB_PACKET)),
+                 limit=3000)
+    assert got[:len(USB_PACKET)] == USB_PACKET

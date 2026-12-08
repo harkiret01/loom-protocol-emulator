@@ -130,6 +130,7 @@ def test_random_programs_rtl(seed):
             autopush=rnd.random() < .5, push_thresh=rnd.randint(1, 32),
             crc_width=rnd.choice([0, 5, 8, 16, 32]), crc_reflect=rnd.random() < .5,
             crc_tap=rnd.choice(["out", "in"]), match_mask=rnd.getrandbits(24), match_value=rnd.getrandbits(24),
+            nrzi_out=rnd.random() < .3, nrzi_in=rnd.random() < .3, stuff_n=rnd.choice([0, 0, 1, 2, 6, 7]),
         )
         if cfg["crc_width"]:
             cfg["crc_poly"] = rnd.getrandbits(cfg["crc_width"])
@@ -195,4 +196,28 @@ def test_fifo_stalls_and_irq_handshake_rtl():
             return ("get", j % 2)
     h.run(120, host, enable=(0, 1))
     assert h.lm.sms[0].stalls and h.lm.sms[1].stalls
+    h.compare()
+
+
+def test_nrzi_bit_stuffing_rtl():
+    """SM0 sends a USB-style packet (NRZI + stuffing), SM1 receives it on the same pin."""
+    from loom.devices import usb_line_bits
+    h = Harness()
+    tx, rx = program("nrzi_tx"), program("nrzi_rx")
+    h.load(tx, 0)
+    h.load(rx, 4)
+    h.configure(0, tx, 0, clkdiv=2, out_base=16, autopull=True, pull_thresh=8, nrzi_out=True, stuff_n=6)
+    h.configure(1, rx, 4, clkdiv=2, in_base=16, autopush=True, push_thresh=8, nrzi_in=True, stuff_n=6)
+    h.set_pins(1 << 16, 1 << 16, dirs=1 << 16)
+    pkt = [0x80, 0xC3, 0xFF, 0xFF, 0x7E, 0x3F]
+    words = list(pkt)
+
+    def host(j, lm):
+        if words and len(lm.sms[0].txf) < 4:
+            return ("put", 0, words.pop(0))
+        if lm.sms[1].rxf:
+            return ("get", 1)
+    h.run(2 * 8 * 8 * (len(pkt) + 2), host, enable=(0, 1))
+    assert [w >> 24 for w in h.reads][:len(pkt)] == pkt
+    assert usb_line_bits(pkt)[1] >= 3
     h.compare()

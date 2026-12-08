@@ -21,11 +21,17 @@ def all_bins():
     b += ["irq.set", "irq.clear", "irq.wait_stall", "irq.wait_done"]
     b += [f"set.{v}" for v in SET.values()]
     b += ["sideset.plain", "sideset.opt", "sideset.pindirs", "crc.reflect", "crc.msb", "crc.tap_in"]
+    b += ["coder.nrzi_out", "coder.nrzi_in", "coder.tx_stuff", "coder.rx_stuff"]
     return b
 
 
 def bins_for(op, arg, done, c):
-    out = []
+    out = []                     # coder.tx_stuff / coder.rx_stuff are counted by the model itself
+    if op in (2, 3) and arg >> 5 == 0 and arg & 31 == 1:
+        if op == 3 and c.nrzi_out:
+            out.append("coder.nrzi_out")
+        if op == 2 and c.nrzi_in:
+            out.append("coder.nrzi_in")
     if c.sideset_bits:
         out.append("sideset.opt" if c.sideset_opt else "sideset.plain")
         if c.sideset_pindirs:
