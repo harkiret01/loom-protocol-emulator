@@ -1,5 +1,6 @@
 // Replays a stimulus file (one line per clock) into loom_core and dumps the state after every edge.
-// Line format (hex, 80 bits): {pin_ext[23:0], 7'b0, we, 7'b0, re, addr[7:0], wdata[31:0]}
+// Line format (hex, 80 bits): {pin_ext[23:0], 6'b0, reset, we, 7'b0, re, addr[7:0], wdata[31:0]}
+// reset = 1 holds rst_n low for that clock (a reset in the middle of a run).
 `timescale 1ns/1ps
 module tb;
     reg clk = 0, rst_n = 0, we = 0, re = 0;
@@ -24,6 +25,7 @@ module tb;
         rst_n = 1;
         for (k = 0; k < n; k = k + 1) begin
             {pin_ext, we, re, addr, wdata} = {stim[k][79:56], stim[k][48], stim[k][40], stim[k][39:32], stim[k][31:0]};
+            rst_n = !stim[k][49];
             #4;
             if (re) $fwrite(fd, "R %08x\n", rdata);
             #1 clk = 1;

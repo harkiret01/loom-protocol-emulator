@@ -102,6 +102,11 @@ class Harness:
             elif op and op[0] == "poly":                # CRC_POLY write while running
                 lm.sms[op[1]].cfg.crc_poly = op[2]
                 line = [ext, 1, 0, 0x20 + 0x10 * op[1] + 5, op[2]]
+            elif op and op[0] == "reset":               # rst_n low for one clock; op[1:] = optional
+                lm.hw_reset()                           # (addr, data) host write in the same clock,
+                line = [ext, 2, 0, 0, 0]                # which reset must ignore
+                if len(op) > 1:
+                    line = [ext, 3, 0, op[1], op[2]]
             elif op and op[0] == "imem":                # instruction memory write while running
                 lm.imem[op[1]] = op[2] & 0xFFFF
                 line = [ext, 1, 0, op[1], op[2] & 0xFFFF]

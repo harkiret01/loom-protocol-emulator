@@ -471,3 +471,34 @@ def test_imem_write_at_pc_rtl(at):
     new = assemble("set y, 7").words[0]
     h.run(14, lambda j, lm: ("imem", 1, new) if j == at else None)
     h.compare()
+
+
+@pytest.mark.parametrize("case", ["disabled", "delay", "clkdiv", "running", "write_in_reset"])
+def test_reset_mid_run_reloads_fetch_rtl(case):
+    """A reset in the middle of a run puts the PC at 0, and the fetch register must hold imem[0]
+    (kept through reset) whatever the SM was doing; a host write in a reset clock is ignored."""
+    h = Harness()
+    p = assemble("""
+        set x, 1
+        set x, 2
+        set x, 3 [3]
+        set x, 4
+        set x, 5
+        jmp 4
+    """)
+    h.load(p)
+    h.configure(0, p, clkdiv=3 if case == "clkdiv" else 1)
+    stop = {"disabled": 6, "delay": 4, "clkdiv": 7, "running": 6, "write_in_reset": 6}[case]
+    word = assemble("set x, 9").words[0]
+
+    def host(j, lm):
+        if j == stop and case == "disabled":
+            return ("ctrl", 0, 0)
+        if stop + 1 <= j <= stop + 3:
+            return ("reset", 0, word) if case == "write_in_reset" and j == stop + 3 else ("reset",)
+        if j == stop + 5:
+            return ("ctrl", 0, 1)                   # enable again; the config is back at reset values
+        return None
+    h.run(30, host)
+    assert h.lm.sms[0].x >= 4 and h.lm.imem[0] != word
+    h.compare()

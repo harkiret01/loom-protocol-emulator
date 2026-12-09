@@ -27,6 +27,7 @@ jobs:
           done
           f=$(find . -name 'metrics.csv' -path '*final*' 2>/dev/null | head -1)
           [ -n "$f" ] && grep -E 'timing__setup__ws|timing__hold__ws|route__wirelength|design__instance__utilization|route__drc' "$f"
+          exit 0   # diagnostics only: never fail the job
 
   precheck:
     needs: gds

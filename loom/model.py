@@ -120,6 +120,13 @@ class Loom:
         self.level = self._resolve()
 
     # ---------------------------------------------------------------- host side
+    def hw_reset(self):
+        """rst_n low for a clock: every register to its reset value; instruction memory is kept."""
+        self.sms = [SM() for _ in self.sms]
+        self.irq = self.irq_snap = self.irq_set = self.irq_clr = 0
+        self.pin_out = self.pin_oe = 0
+        self.level = self._resolve()
+
     def load(self, prog, offset=0):
         """Copy a program into instruction memory at offset, relocating jump targets."""
         if offset + len(prog.words) > isa.IMEM_WORDS:

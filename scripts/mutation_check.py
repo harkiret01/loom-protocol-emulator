@@ -20,6 +20,8 @@ MUTANTS = [  # (name, correct text, buggy text, tests that must catch it)
     ("TX stuffing counter only when on", "n_tx_ones = (data[0] && stuff_n != 0) ? tx_ones + 1'b1 : 3'd0;", "n_tx_ones = data[0] ? tx_ones + 1'b1 : 3'd0;", "stuffing_counter"),
     ("fetch forwards host imem writes", "(imem_we && rst_n && addr[4:0] == pc_d) ? wdata[15:0]", "(1'b0) ? wdata[15:0]", "imem_write or random", "src/loom_core.v"),
     ("fetch after restart uses start_pc", "assign fetch_pc = restart ? start_pc : n_pc;", "assign fetch_pc = n_pc;", "restart or random"),
+    ("fetch reloads imem[0] in reset", "(fetch[s] || !rst_n) ? fresh", "(fetch[s]) ? fresh", "reset_mid_run", "src/loom_core.v"),
+    ("reset ignores a host imem write", "(imem_we && rst_n && addr[4:0] == pc_d)", "(imem_we && addr[4:0] == pc_d)", "reset_mid_run", "src/loom_core.v"),
     ("RX stuffing counter only when on", "n_rx_ones = (cb && stuff_n != 0) ? rx_ones + 1'b1 : 3'd0;", "n_rx_ones = cb ? rx_ones + 1'b1 : 3'd0;", "stuffing_counter"),
 ]
 
