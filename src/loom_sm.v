@@ -16,7 +16,9 @@ module loom_sm (
     input  wire [23:0] match_value,
     // instruction memory (read combinationally at pc)
     output wire [4:0]  pc_o,
-    input  wire [15:0] instr,
+    output wire        fetch,            // the PC changes this clock (issue or restart) ...
+    output wire [4:0]  fetch_pc,         // ... to this address: the core loads instr from it
+    input  wire [15:0] instr,            // registered in the core: always imem[pc]
     // pins and IRQ flags, as they were at the start of the cycle
     input  wire [23:0] level,
     input  wire [7:0]  irq,
@@ -153,6 +155,8 @@ module loom_sm (
     wire [15:0] div_eff = (clkdiv == 16'd0) ? 16'd1 : clkdiv;
     wire        tick  = enable && (div_cnt + 16'd1 >= div_eff);
     wire        issue = tick && (delay == 5'd0) && !restart;   // a restart discards the instruction
+    assign fetch    = issue || restart;
+    assign fetch_pc = restart ? start_pc : n_pc;
 
     wire [2:0] op  = instr[15:13];
     wire [4:0] fld = instr[12:8];

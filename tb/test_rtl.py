@@ -165,6 +165,9 @@ def test_random_programs_rtl(seed):
             return ("get", n)
         if r < .31 and lm.sms[n].cfg.crc_width:          # CRC_POLY change while running
             return ("poly", n, rnd.getrandbits(lm.sms[n].cfg.crc_width))
+        if r < .32:                                        # rewrite the word a state machine is on
+            pc = lm.sms[n].pc if rnd.random() < .7 else rnd.randrange(32)
+            return ("imem", pc, lm.imem[pc] if rnd.random() < .5 else rnd.getrandbits(16))
         return None
 
     h.run(1500, host, enable=(0, 1))
@@ -449,4 +452,22 @@ def test_in_crc_read_latency_rtl(gap):
     h.run(12, None)
     sm = h.lm.sms[0]
     assert ((sm.isr >> 16) == 0xFFFF) == (gap == 0) and sm.crc != 0xFFFF    # IN shifts right by default
+    h.compare()
+
+
+@pytest.mark.parametrize("at", range(10))
+def test_imem_write_at_pc_rtl(at):
+    """Host writes to the instruction the SM is on, or is about to fetch, take effect at once: the
+    registered fetch in loom_core forwards them (instr_r always equals imem[pc])."""
+    h = Harness()
+    p = assemble("""
+        set x, 1
+        set y, 2
+        mov x, y
+        jmp 0
+    """)
+    h.load(p)
+    h.configure(0, p)
+    new = assemble("set y, 7").words[0]
+    h.run(14, lambda j, lm: ("imem", 1, new) if j == at else None)
     h.compare()

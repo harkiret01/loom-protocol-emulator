@@ -18,6 +18,8 @@ MUTANTS = [  # (name, correct text, buggy text, tests that must catch it)
     ("pin write base mod 24", "rm = {m, m} << ((base >= 5'd24) ? base - 5'd24 : base);", "rm = {m, m} << base;", "bases_wrap"),
     ("pin read base mod 24", "r = {lv, lv} >> ((base >= 5'd24) ? base - 5'd24 : base);", "r = {lv, lv} >> base;", "in_base_wraps"),
     ("TX stuffing counter only when on", "n_tx_ones = (data[0] && stuff_n != 0) ? tx_ones + 1'b1 : 3'd0;", "n_tx_ones = data[0] ? tx_ones + 1'b1 : 3'd0;", "stuffing_counter"),
+    ("fetch forwards host imem writes", "(imem_we && rst_n && addr[4:0] == pc_d) ? wdata[15:0]", "(1'b0) ? wdata[15:0]", "imem_write or random", "src/loom_core.v"),
+    ("fetch after restart uses start_pc", "assign fetch_pc = restart ? start_pc : n_pc;", "assign fetch_pc = n_pc;", "restart or random"),
     ("RX stuffing counter only when on", "n_rx_ones = (cb && stuff_n != 0) ? rx_ones + 1'b1 : 3'd0;", "n_rx_ones = cb ? rx_ones + 1'b1 : 3'd0;", "stuffing_counter"),
 ]
 
@@ -30,11 +32,11 @@ def main():
     for f in files:
         os.makedirs(os.path.join(tmp, os.path.dirname(f)), exist_ok=True)
         shutil.copy2(os.path.join(ROOT, f), os.path.join(tmp, f))
-    sm = os.path.join(tmp, "src", "loom_sm.v")
-    good = open(sm).read()
     ok = True
     try:
-        for name, right, wrong, k in MUTANTS:
+        for name, right, wrong, k, *where in MUTANTS:
+            sm = os.path.join(tmp, where[0] if where else "src/loom_sm.v")
+            good = open(sm).read()
             if right not in good:
                 print(f"SKIP    {name}: correct text not found (RTL changed; update this script)")
                 ok = False

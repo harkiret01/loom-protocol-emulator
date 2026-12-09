@@ -102,6 +102,9 @@ class Harness:
             elif op and op[0] == "poly":                # CRC_POLY write while running
                 lm.sms[op[1]].cfg.crc_poly = op[2]
                 line = [ext, 1, 0, 0x20 + 0x10 * op[1] + 5, op[2]]
+            elif op and op[0] == "imem":                # instruction memory write while running
+                lm.imem[op[1]] = op[2] & 0xFFFF
+                line = [ext, 1, 0, op[1], op[2] & 0xFFFF]
             elif op:
                 raise ValueError(f"unknown host operation {op[0]!r}")
             self.lines.append(tuple(line))
@@ -121,9 +124,13 @@ class Harness:
         with open(stim, "w") as f:
             for ext, we, re_, addr, data in self.lines:
                 f.write(f"{ext:06x}{we:02x}{re_:02x}{addr:02x}{data:08x}\n")
-        subprocess.run(["iverilog", "-g2012", "-o", vvp, "tb/tb.v"] + RTL, cwd=ROOT, check=True)
-        subprocess.run(["vvp", "-n", vvp, f"+stim={stim}", f"+dump={dump}", f"+n={len(self.lines)}"],
-                       cwd=ROOT, check=True, stdout=subprocess.DEVNULL)
+        subprocess.run(["iverilog", "-g2012", "-DLOOM_SIM_CHECKS", "-o", vvp, "tb/tb.v"] + RTL, cwd=ROOT, check=True)
+        r = subprocess.run(["vvp", "-n", vvp, f"+stim={stim}", f"+dump={dump}", f"+n={len(self.lines)}"],
+                           cwd=ROOT, capture_output=True, text=True)
+        checks = [l for l in r.stdout.splitlines() if l.startswith("LOOM_SIM_CHECKS")]
+        if checks:                                   # an RTL invariant failed: a design bug, not a tool error
+            raise AssertionError(checks[0])
+        r.check_returncode()
         states, reads = [], []
         for line in open(dump):
             if line.startswith("R "):

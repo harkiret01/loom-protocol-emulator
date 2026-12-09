@@ -87,7 +87,7 @@ The first independent review of the finished design rejected it. `loom-reviewer`
 4. **Restart in a cycle where an instruction issues** still applied that instruction's pin and IRQ writes. Now the instruction is discarded. This is specified in the ISA, implemented in the model (`Loom.restart`), and compared on the RTL with host CTRL writes during a run.
 5. **The comparison harness turned X into 0** in every cycle, so an X could compare equal. X or Z after setup is now a failure. The coverage bins now separate 8-bit CRC shifts from narrower ones, per tap and direction. Before, one "MSB-first CRC" bin had been hit by the model alone.
 
-A second review asked for proof that each regression test actually bites. `scripts/mutation_check.py` puts each of these bugs back into the RTL one at a time, together with the counter overflow found by formal, and requires the tests to catch it. All ten mutants are caught (the RX stuffing counter was added after the third review; the three CRC pipeline mutants (MOV and IN read latency, and which polynomial pending bits use) came with the CRC pipeline). The RTL comparison also checks the committed CRC register (crc_q) every clock, and the random host traffic includes CRC_POLY writes. The script works on a temporary copy, so it never touches the repository.
+A second review asked for proof that each regression test actually bites. `scripts/mutation_check.py` puts each of these bugs back into the RTL one at a time, together with the counter overflow found by formal, and requires the tests to catch it. All twelve mutants are caught (two cover the registered instruction fetch) (the RX stuffing counter was added after the third review; the three CRC pipeline mutants (MOV and IN read latency, and which polynomial pending bits use) came with the CRC pipeline). The RTL comparison also checks the committed CRC register (crc_q) every clock, and the random host traffic includes CRC_POLY writes. The script works on a temporary copy, so it never touches the repository.
 
 The auditor's tests are kept in the suite: `tb/test_audit_corners.py`, `tests/test_audit_spec.py`, and `test/test_audit.py` at chip level, which covers SCK at exactly clk/8, CS raised mid-byte and over-full FIFO bursts.
 
@@ -99,3 +99,11 @@ The project's review agents (`.claude/agents/`) enforce the process:
 - **ppa-watchdog** rejects area regressions that the commit message doesn't explain.
 
 Nobody may weaken a test, the comparison, the coverage bins or the area budget to get a pass.
+
+## Registered instruction fetch
+
+loom_core keeps each state machine's instruction in a register (`instr_r`) that always equals
+`imem[pc]`: it is loaded from the address the PC moves to, and host writes to that address are
+forwarded. Simulation builds with `-DLOOM_SIM_CHECKS` check the invariant every clock and stop on
+a mismatch. The random RTL tests include host writes to instruction memory while programs run,
+most of them to the word a state machine is on.
