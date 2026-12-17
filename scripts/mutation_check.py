@@ -22,6 +22,8 @@ MUTANTS = [  # (name, correct text, buggy text, tests that must catch it)
     ("fetch after restart uses start_pc", "assign fetch_pc = restart ? start_pc : n_pc;", "assign fetch_pc = n_pc;", "restart or random"),
     ("fetch reloads imem[0] in reset", "(fetch[s] || !rst_n) ? fresh", "(fetch[s]) ? fresh", "reset_mid_run", "src/loom_core.v"),
     ("reset ignores a host imem write", "(imem_we && rst_n && addr[4:0] == pc_d)", "(imem_we && addr[4:0] == pc_d)", "reset_mid_run", "src/loom_core.v"),
+    ("input synchronizer has two flops", "ext_s2 <= ext_s1;", "ext_s2 <= pin_ext;", "two_clocks_late", "src/loom_core.v"),
+    ("own driven pins bypass the synchronizer", "assign level[p] = pin_oe[p] ? pin_out[p] : ext_s2[p];", "assign level[p] = ext_s2[p];", "same_clock", "src/loom_core.v"),
     ("RX stuffing counter only when on", "n_rx_ones = (cb && stuff_n != 0) ? rx_ones + 1'b1 : 3'd0;", "n_rx_ones = cb ? rx_ones + 1'b1 : 3'd0;", "stuffing_counter"),
 ]
 

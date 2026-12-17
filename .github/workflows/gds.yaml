@@ -25,6 +25,10 @@ jobs:
           for f in $(find . -path '*stapostpnr*' \( -name 'summary.rpt' -o -name 'max.rpt' -o -name 'checks.rpt' \) 2>/dev/null | grep -E 'nom_slow|summary' | sort); do
             echo "==================== $f"; head -c 40000 "$f"
           done
+          echo "==================== slow-corner path end points"
+          for f in $(find . -path '*stapostpnr*nom_slow*' -name 'max.rpt' 2>/dev/null); do
+            grep -E "^(Startpoint|Endpoint)|slack \(" "$f" | head -60
+          done
           f=$(find . -name 'metrics.csv' -path '*final*' 2>/dev/null | head -1)
           [ -n "$f" ] && grep -E 'timing__setup__ws|timing__hold__ws|route__wirelength|design__instance__utilization|route__drc' "$f"
           exit 0   # diagnostics only: never fail the job

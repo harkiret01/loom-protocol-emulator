@@ -63,7 +63,7 @@ def test_audit_wait_gpio_absolute_and_pin_relative():
         def tick(self, c, lv):
             pass
     lm.devices.append(Low())
-    lm.level = lm._resolve()
+    lm.settle()
     lm.run(4)
     assert sm.x == 1 and sm.y == 1
 

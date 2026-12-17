@@ -68,7 +68,7 @@ class Harness:
         for n in enable:
             lm.sms[n].enabled = True
         self.setup_lines = len(self.lines)
-        lm.level = lm._resolve()
+        lm.settle(ext=0xFFFFFF)   # the setup clocks drive no pins from outside
         self.model_states = []
         for j in range(cycles):
             ext = 0xFFFFFF

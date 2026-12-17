@@ -29,6 +29,8 @@ Shared state: 8 IRQ flags, the pin output latches and the pin direction latches.
 
 **Pins:** 24 in one numbering. 0–7 are `ui_in` (input only), 8–15 are `uo_out` (output only) and 16–23 are `uio` (bidirectional). Undriven pins read 1 (pull-up). Open-drain buses keep the output latch at 0 and switch the direction bit.
 
+**Input synchronization:** every input pad passes through two flip-flops before anything reads it, because the outside world is not clocked by `clk`. A level driven from outside is seen by `in`, `mov … pins`, `wait`, `jmp pin`, `wait match` and the host's pin-level register (`0x43`) **two clocks after it appears on the pad**. A pin the chip drives itself (`uo_out`, or a `uio` pin with its direction bit set) is seen in the same clock, from its output latch. Protocol programs sample at least two clocks after the edge they react to: at clkdiv 1 a response to an output edge is visible to the third instruction after the one that made the edge.
+
 ## Timing rules
 
 - A state machine advances once every `clkdiv` system clocks.
@@ -78,7 +80,7 @@ Shared state: 8 IRQ flags, the pin output latches and the pin direction latches.
 | `0x20 + 0x10·n` | SM n: +0 CTRL (bit 0 enable, bit 1 restart), +1 CLKDIV, +2 PINCTRL, +3 EXECCTRL, +4 SHIFTCTRL, +5 CRC_POLY, +6 reserved, +7 MATCH_MASK, +8 MATCH_VALUE, +9 TX FIFO (write), +10 RX FIFO (read pops), +11 STATUS |
 | `0x40` / `0x41` | PIN_OUT / PIN_OE |
 | `0x42` | IRQ (read; write 1 to clear) |
-| `0x43` | Pin levels (read) |
+| `0x43` | Pin levels (read; outside levels two clocks late, see Input synchronization) |
 | `0x44` | GO: start several SMs in the same cycle |
 
 **Field layouts:**

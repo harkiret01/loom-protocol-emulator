@@ -118,6 +118,36 @@ class Loom:
         self.trace = []           # pin levels after each cycle
         self.coverage = {}        # functional coverage bins hit (see loom/coverage.py)
         self.level = self._resolve()
+        self.settle()
+
+    def settle(self, ext=None):
+        """Resolve the pins and fill the input synchronizer as if the outside levels had been steady
+        for two clocks (ext: the outside levels to assume, default what the devices drive now)."""
+        self.level = self._resolve()
+        e = self._ext() if ext is None else ext
+        self.ext_hist = [e, e]
+        self.seen = self._seen(e)
+
+    def _ext(self):
+        """Levels the outside world drives on the pads: any device pulling low wins, else the pull-up."""
+        e = (1 << isa.NUM_PINS) - 1
+        for d in self.devices:
+            for p, v in d.drive().items():
+                if v == 0:
+                    e &= ~(1 << p)
+        return e
+
+    def _seen(self, ext_sync):
+        """Pins as the state machines see them: a pin the chip drives reads its resolved level now;
+        any other pin reads the synchronized outside level (two clocks old)."""
+        lv = 0
+        for p in range(isa.NUM_PINS):
+            if p in isa.OUTPUT_ONLY or (p not in isa.INPUT_ONLY and (self.pin_oe >> p) & 1):
+                v = (self.level >> p) & 1
+            else:
+                v = (ext_sync >> p) & 1
+            lv |= v << p
+        return lv
 
     # ---------------------------------------------------------------- host side
     def hw_reset(self):
@@ -126,6 +156,7 @@ class Loom:
         self.irq = self.irq_snap = self.irq_set = self.irq_clr = 0
         self.pin_out = self.pin_oe = 0
         self.level = self._resolve()
+        self.seen = self._seen(self.ext_hist[0])
 
     def load(self, prog, offset=0):
         """Copy a program into instruction memory at offset, relocating jump targets."""
@@ -170,6 +201,7 @@ class Loom:
         if dirs is not None:
             self.pin_oe = (self.pin_oe & ~mask) | (dirs & mask)
         self.level = self._resolve()
+        self.seen = self._seen(self.ext_hist[0])
 
     def _in_restart_clock(self, sm):
         # host FIFO accesses issued in the clock where a restart takes effect are lost (the clear wins)
@@ -212,7 +244,7 @@ class Loom:
     def _read(self, base, n=32):
         v = 0
         for i in range(n):
-            v |= ((self.level >> ((base + i) % isa.NUM_PINS)) & 1) << i
+            v |= ((self.seen >> ((base + i) % isa.NUM_PINS)) & 1) << i
         return v
 
     def _write(self, base, count, value, dirs=False):
@@ -226,7 +258,8 @@ class Loom:
 
     # ---------------------------------------------------------------- run
     def step(self):
-        lv_in = self.level
+        ext_now = self._ext()                   # sampled into the synchronizer at this edge
+        lv_in = self.seen = self._seen(self.ext_hist[0])
         self.irq_snap, self.irq_set, self.irq_clr = self.irq, 0, 0
         for sm in self.sms:
             if sm.restart_pending:
@@ -242,6 +275,7 @@ class Loom:
             d.tick(self.cycle, self.level)
         self.level = self._resolve()
         self.trace.append(self.level)
+        self.ext_hist = [self.ext_hist[1], ext_now]
         self.cycle += 1
 
     def run(self, cycles):

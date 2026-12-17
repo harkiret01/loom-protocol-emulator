@@ -23,12 +23,22 @@ module loom_core #(parameter N_SM = 2) (
     output wire [23:0] level,
     output reg  [7:0]  irq
 );
+    // Two-flop synchronizer on every input pad (docs/ISA.md, "Input synchronization"). The pads
+    // are asynchronous to clk, so a level driven from outside reaches the state machines and the
+    // host two clocks after it appears; a pin the chip drives itself is seen at once. The flops
+    // have no reset: they only ever hold sampled pad levels.
+    reg [23:0] ext_s1, ext_s2;
+    always @(posedge clk) begin
+        ext_s1 <= pin_ext;
+        ext_s2 <= ext_s1;
+    end
+
     // pins as the state machines see them
     genvar p;
     generate for (p = 0; p < 24; p = p + 1) begin : g_lv
-        if (p < 8)       assign level[p] = pin_ext[p];                              // ui_in
+        if (p < 8)       assign level[p] = ext_s2[p];                               // ui_in
         else if (p < 16) assign level[p] = pin_out[p];                              // uo_out
-        else             assign level[p] = pin_oe[p] ? pin_out[p] : pin_ext[p];     // uio
+        else             assign level[p] = pin_oe[p] ? pin_out[p] : ext_s2[p];      // uio
     end endgenerate
 
     reg [15:0] imem [0:31];

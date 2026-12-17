@@ -1,0 +1,64 @@
+"""Input synchronization (docs/ISA.md): a level driven from outside is seen two clocks after it
+reaches the pad; a pin the chip drives is seen at once. Checked in the model and on the RTL."""
+import pytest
+
+from loom.asm import assemble
+from tb.compare import Harness
+
+
+class Step:
+    """Drives one pin high, then low from cycle `at` on (open-drain style: only ever pulls low)."""
+
+    def __init__(self, pin, at):
+        self.pin, self.at, self.now = pin, at, 0
+
+    def drive(self):
+        return {self.pin: 0} if self.now >= self.at else {}
+
+    def tick(self, cycle, level):
+        self.now = cycle + 1
+
+
+AT = 20
+# each program reacts to pin 3 (ui_in[3]) or pin 18 (uio[2], input) going low by raising pin 16
+PROGRAMS = {
+    "wait_gpio": ("wait 0 gpio 3\nset pins, 1\nirq wait 0", 3, {}),
+    "wait_pin": ("wait 0 pin 2\nset pins, 1\nirq wait 0", 18, {"in_base": 16}),
+    "jmp_pin": ("top:\njmp pin top\nset pins, 1\nirq wait 0", 18, {"jmp_pin": 18}),
+    "in_pins": ("top:\nin pins, 1\nmov x, isr\nmov isr, null\njmp x-- top\nset pins, 1\nirq wait 0", 3, {"in_base": 3}),
+}
+# pad edge seen in trace[AT - 1]; the reacting instruction's write shows LATENCY entries later
+LATENCY = {"wait_gpio": 4, "wait_pin": 4, "jmp_pin": 4, "in_pins": 9}
+
+
+def first(trace, pin, value):
+    return next(i for i, lv in enumerate(trace) if ((lv >> pin) & 1) == value)
+
+
+@pytest.mark.parametrize("name", sorted(PROGRAMS))
+def test_outside_level_seen_two_clocks_late_rtl(name):
+    src, pin, cfg = PROGRAMS[name]
+    p = assemble(src)
+    h = Harness()
+    h.load(p)
+    h.configure(0, p, set_base=16, set_count=1, **cfg)
+    h.set_pins(1 << 16, 0, dirs=1 << 16)
+    h.lm.devices.append(Step(pin, AT))
+    h.run(AT + 30)
+    edge = first(h.lm.trace, pin, 0)
+    seen = first(h.lm.trace, 16, 1)
+    assert seen - edge == LATENCY[name], (edge, seen)
+    h.compare()
+
+
+def test_own_output_seen_in_the_same_clock_rtl():
+    """A pin the chip drives (uio with oe set) reads its latch at once, not through the synchronizer."""
+    p = assemble("set pins, 1\nmov x, pins\nset pins, 0\nmov y, pins\nirq wait 0")
+    h = Harness()
+    h.load(p)
+    h.configure(0, p, set_base=16, set_count=1, in_base=16)
+    h.set_pins(1 << 16, 0, dirs=1 << 16)
+    h.run(12)
+    sm = h.lm.sms[0]
+    assert sm.x & 1 == 1 and sm.y & 1 == 0
+    h.compare()

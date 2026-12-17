@@ -24,6 +24,16 @@
   "RUN_POST_GRT_RESIZER_TIMING": 1,
   "DESIGN_REPAIR_MAX_WIRE_LENGTH": 400,
 
+  "//": "Loom (docs/decisions/D-005): synthesis left chains of buffers on high-fanout nets (22 in a",
+  "//": "row, 8.7 ns in the slow corner, run 48198015937). Remove them so design repair builds the trees on placed wires.",
+  "DESIGN_REPAIR_REMOVE_BUFFERS": 1,
+
+  "//": "Loom (D-006): weight timing-critical nets in global placement (LibreLane default is off).",
+  "PL_TIMING_DRIVEN": 1,
+
+  "//": "Loom (D-007): readable instance names so timing reports name the RTL registers.",
+  "SYNTH_AUTONAME": 1,
+
   "//": "CLOCK_PERIOD - Increase this in case you are getting setup time violations.",
   "//": "The value is in nanoseconds, so 20ns == 50MHz.",
   "CLOCK_PERIOD": 16.6,

@@ -463,7 +463,7 @@ class RestartHarness(Harness):
         for k in enable:
             lm.sms[k].enabled = True
         self.setup_lines = len(self.lines)
-        lm.level = lm._resolve()
+        lm.settle()
         self.model_states = []
         pending = False
         for j in range(cycles):
