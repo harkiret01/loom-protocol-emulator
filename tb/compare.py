@@ -86,6 +86,9 @@ class Harness:
                 accepted = lm.put(op[1], op[2])
                 assert accepted or lm._in_restart_clock(lm.sms[op[1]]), "put into a full FIFO"
                 line = [ext, 1, 0, 0x20 + 0x10 * op[1] + 9, op[2]]
+            elif op and op[0] == "level":               # host read of the pin-level register 0x43
+                self.reads.append(lm.level_reg())
+                line = [ext, 0, 1, 0x43, 0]
             elif op and op[0] == "get":
                 self.reads.append(lm.get(op[1]))
                 line = [ext, 0, 1, 0x20 + 0x10 * op[1] + 10, 0]

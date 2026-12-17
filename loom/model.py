@@ -149,6 +149,11 @@ class Loom:
             lv |= v << p
         return lv
 
+    def level_reg(self):
+        """Host register 0x43 as read in the clock just simulated: the pins as the state machines saw
+        them in that clock (outside levels two clocks late, driven pins from their latches)."""
+        return self.seen & ((1 << isa.NUM_PINS) - 1)
+
     # ---------------------------------------------------------------- host side
     def hw_reset(self):
         """rst_n low for a clock: every register to its reset value; instruction memory is kept."""

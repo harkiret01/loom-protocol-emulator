@@ -48,11 +48,12 @@ def test_uart_rx_rtl():
     h.compare()
 
 
-def test_spi_rtl():
+@pytest.mark.parametrize("clkdiv", [1, 2])
+def test_spi_rtl(clkdiv):
     h = Harness()
     p = program("spi_mode0")
     h.load(p)
-    h.configure(0, p, clkdiv=2, sideset_base=16, out_base=17, out_count=1, in_base=18,
+    h.configure(0, p, clkdiv=clkdiv, sideset_base=16, out_base=17, out_count=1, in_base=18,
                 out_shift_right=False, in_shift_right=False, autopull=True, pull_thresh=8,
                 autopush=True, push_thresh=8)
     pins = (1 << 16) | (1 << 17) | (1 << 19)

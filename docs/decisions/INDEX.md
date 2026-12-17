@@ -11,3 +11,4 @@
 | [D-007](D-007-readable-instance-names.md) | Readable instance names and start/end points in diagnostics | proposed |
 | [D-008](D-008-keep-registered-fetch.md) | Keep the registered fetch until the next run | proposed |
 | [D-009](D-009-model-hw-reset-and-diagnostics-exit.md) | Model hw_reset() for mid-run resets; GDS diagnostics step cannot fail the job | accepted |
+| [D-010](D-010-spi-mode0-five-clocks-per-bit.md) | SPI mode 0 program: 5 clocks per bit (12 MHz SCK) so MISO is read after the synchronizer | proposed |

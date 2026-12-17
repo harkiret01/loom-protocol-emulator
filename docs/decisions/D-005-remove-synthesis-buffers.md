@@ -7,8 +7,8 @@ commits: []
 sources: [P3, P4]
 metric: longest run of cascaded sg13cmos5l_buf_* cells and their summed cell delay on the slow-corner worst paths printed from nom_slow_1p08V_125C checks.rpt / max.rpt; timing__setup__ws__corner:nom_slow_1p08V_125C
 baseline: run 48198015937 (62a9664) - path _42887_ -> _42895_ (slack -6.481599, arrival 23.562822 ns) has 22 cascaded buffers from _42887_/Q, 8.683 ns cell delay in that chain, 35 buffers and 13.564 ns of buffer delay on the whole path; the worst path uio_in[2] -> _42911_ has a longest run of 8 buffers
-predicted: no worst slow-corner path has more than 6 cascaded buffers (fanout limit 8: a 4-level tree serves up to 4096 sinks, plus up to 2 long-wire repeaters)
-falsified_if: more than 8 cascaded buffers on the worst slow-corner path, or more than 4 ns of buffer delay on it
+predicted: no worst slow-corner path has more than 10 cascaded buffers (fanout limit 8: up to 4 tree levels for up to 4096 sinks, plus up to 6 long-wire repeaters for a 400 um wire limit across the 2434.8 um die half-perimeter)
+falsified_if: more than 10 cascaded buffers on the worst slow-corner path, or more than 4 ns of buffer delay on it
 ---
 ## Context
 Run 48198015937, max.rpt section for nom_slow_1p08V_125C (the reg-to-reg path is printed in
@@ -37,10 +37,36 @@ limit, max slew, max cap and a max wire length. In run 48198015937 the fanout li
 (`report_check_types -max_fanout` in the nom_slow checks: "Limit 8", three pins at fanout 9), and
 the RepairDesignPostGPL step used `-max_wire_length 400.0` (D-002).
 
-Prediction derivation: with a fanout limit of 8, a buffer tree of 4 levels serves up to
-8^4 = 4096 sinks; add up to 2 repeaters for long wires, so at most 6 cascaded buffers on one path.
-The sink count of the net driven by _42887_/Q is unknown: the run prints no fanout report for it
-(the printed path shows only the fanout of each stage).
+Prediction derivation (revised 2026-12-17, see below):
+- Fanout buffers: with a fanout limit of 8, a buffer tree of 4 levels serves up to 8^4 = 4096
+  sinks. Assumption, not measured: no net has more than 4096 sinks. The sink count of the net
+  driven by _42887_/Q (`core.g_sm[1].u.arg[0]`) is unknown: the run prints no fanout report for it
+  (the printed path shows only the fanout of each stage).
+- Long-wire repeaters: RepairDesignPostGPL ran `repair_design -max_wire_length 400.0`
+  (`src/config.json` `DESIGN_REPAIR_MAX_WIRE_LENGTH` 400, unchanged in 60f143c) and reported
+  "Found 697 long wires" and "Inserted 3167 buffers in 2215 nets"; it also warned
+  "[RSZ-0065] max wire length less than 4688u increases wire delays". The die is
+  1724.16 x 710.64 um ("Die BBox: ( 0.000 0.000 ) ( 1724.160 710.640 ) um" in the same log), so a
+  driver-to-sink route across it is at least 1724.16 + 710.64 = 2434.8 um; split into pieces of at
+  most 400 um that is 7 pieces and 6 repeaters (2434.8 / 400 = 6.087). (RepairDesignPostGRT ran
+  with `-max_wire_length 0.0`, so the 400 um limit applies to the post-placement repair only.)
+- Sum: at most 4 + 6 = 10 cascaded buffers. This is an estimate, not a bound: a buffered route can
+  be longer than the Manhattan span, and the sink-count assumption is unchecked.
+- Observed in the baseline chain: 7 of its 22 buffers are `wire*` repeaters (wire3068, wire2293,
+  wire1997, wire1996, wire1773, wire1772, wire1292) and 7 are `fanout*` buffers; 7 fanout levels in
+  series would mean far more than 4096 sinks, so they are separate trees, one per synthesis-buffer
+  net. That is the series that removing the synthesis buffers is meant to collapse into one tree.
+- Delay check: the 22-buffer chain averaged 8.683 / 22 = 0.395 ns per buffer; 10 buffers at that
+  average is about 3.95 ns, just under the 4 ns limit in `falsified_if`, so the delay condition
+  leaves almost no room at the predicted maximum count.
+
+Prediction changed 2026-12-17 (second review), before any GDS run of the change: 48c91fb, 60f143c
+and c8dcf79 are not pushed and `gh run list --workflow gds -R harkiret01/loom-protocol-emulator`
+shows no run after 48201182135 (de55b9d, cancelled). The earlier prediction ("no more than 6
+cascaded buffers: 4 tree levels plus up to 2 long-wire repeaters"; falsified above 8) had no
+basis for "up to 2 repeaters": the baseline chain alone had 7 `wire*` repeaters, and the die
+half-perimeter at a 400 um limit allows up to 6. The count threshold in `falsified_if` moved from
+8 to 10 with it; the 4 ns delay condition is unchanged.
 
 ## Decision
 `src/config.json`: `DESIGN_REPAIR_REMOVE_BUFFERS` 1, so design repair removes the synthesis

@@ -58,10 +58,15 @@ supersedes: D-NNN             # optional
 | status | meaning |
 |---|---|
 | proposed | written, not yet in a commit |
-| accepted | in a reviewed commit, outcome not yet measured |
+| accepted | in a reviewed commit, and either the outcome is not yet measured, or the record was back-filled (its `predicted` threshold or `falsified_if` written after the measurement existed) so it can never become `verified` |
 | verified | measured, prediction met, auditor agreed |
 | refuted | measured, `falsified_if` met (or the prediction clearly missed) |
 | superseded | replaced by a later decision (`supersedes` on the new one) |
 | reverted | taken back out of the design |
+
+A back-filled record stays `accepted` permanently even when its Outcome holds a measurement: a
+prediction written after the result cannot be checked against it (D-001, D-002 and D-009 are such
+records; each says so in its Outcome). It can still become `refuted` if a direction stated before
+the measurement was missed (D-003).
 
 `INDEX.md` lists every record with its status; the checker fails if the two disagree.

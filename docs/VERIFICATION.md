@@ -87,7 +87,7 @@ The first independent review of the finished design rejected it. `loom-reviewer`
 4. **Restart in a cycle where an instruction issues** still applied that instruction's pin and IRQ writes. Now the instruction is discarded. This is specified in the ISA, implemented in the model (`Loom.restart`), and compared on the RTL with host CTRL writes during a run.
 5. **The comparison harness turned X into 0** in every cycle, so an X could compare equal. X or Z after setup is now a failure. The coverage bins now separate 8-bit CRC shifts from narrower ones, per tap and direction. Before, one "MSB-first CRC" bin had been hit by the model alone.
 
-A second review asked for proof that each regression test actually bites. `scripts/mutation_check.py` puts each of these bugs back into the RTL one at a time, together with the counter overflow found by formal, and requires the tests to catch it. All sixteen mutants are caught (four cover the registered instruction fetch, two the input synchronizer) (the RX stuffing counter was added after the third review; the three CRC pipeline mutants (MOV and IN read latency, and which polynomial pending bits use) came with the CRC pipeline). The RTL comparison also checks the committed CRC register (crc_q) every clock, and the random host traffic includes CRC_POLY writes. The script works on a temporary copy, so it never touches the repository.
+A second review asked for proof that each regression test actually bites. `scripts/mutation_check.py` puts each of these bugs back into the RTL one at a time, together with the counter overflow found by formal, and requires the tests to catch it. All seventeen mutants are caught (four cover the registered instruction fetch, three the input synchronizer) (the RX stuffing counter was added after the third review; the three CRC pipeline mutants (MOV and IN read latency, and which polynomial pending bits use) came with the CRC pipeline). The RTL comparison also checks the committed CRC register (crc_q) every clock, and the random host traffic includes CRC_POLY writes. The script works on a temporary copy, so it never touches the repository.
 
 The auditor's tests are kept in the suite: `tb/test_audit_corners.py`, `tests/test_audit_spec.py`, and `test/test_audit.py` at chip level, which covers SCK at exactly clk/8, CS raised mid-byte and over-full FIFO bursts.
 
@@ -117,7 +117,12 @@ model keeps the two-clock history of what the devices drive, and the RTL compari
 and checks that a pin the chip drives reads its output latch even while a device pulls the pad
 low (the model used the pad level there before; the RTL never did). Two mutants cover it.
 
-Not covered: the host's pin-level register (`0x43`) reads the synchronized levels too, but the
-model has no host-side LEVEL read, and a chip-level SPI read takes far longer than two clocks, so
-no test measures that latency. Nor does any test exercise several input pins changing in the
-same clock (see the ISA note on bit-by-bit synchronization).
+The host's pin-level register (`0x43`) is checked the same way: the RTL comparison can read it in
+any clock (model: `level_reg()`), and a test pins its two-clock lag. Every protocol also runs at the
+fastest rate `docs/protocols.md` gives (`tests/test_fastest_rates.py`; SPI at clkdiv 1 also on the
+RTL), since that is where a program that samples too early shows it. `spi_mode0` was such a program:
+at clkdiv 1 it read MISO one bit late after the synchronizer went in, and now takes 5 clocks per
+bit (12 MHz SCK) instead of 4.
+
+Not covered: several input pins changing in the same clock (see the ISA note on bit-by-bit
+synchronization); the model and the RTL simulation move all bits together.

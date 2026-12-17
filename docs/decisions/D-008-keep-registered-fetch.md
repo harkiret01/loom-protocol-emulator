@@ -24,6 +24,19 @@ cannot be separated, and the cause of D-003's regression is not established. Wit
 names (D-007), the next run's slow-corner paths show whether instr_r or the fetch mux is on them.
 If `falsified_if` is met, D-003 is reverted in the following commit.
 
+If the next run still prints anonymous instance names (D-007's `falsified_if` met), D-008 cannot
+be evaluated from that run: whether a path touches instr_r or the fetch mux cannot be read. Then no
+revert follows from that run; the decision is re-run in a GDS run with readable names before
+D-003 is reverted or kept.
+
+Coverage of the evidence: the start/end list that `.github/workflows/gds.yaml` prints
+(`grep -E "^(Startpoint|Endpoint)|slack \(" ... | head -60`, three lines per path) covers only the
+first 20 paths of the nom_slow max.rpt. Start and end points alone do not show whether a path
+passes through the fetch mux; that needs the full path, and the full max.rpt is printed only up
+to its first 40000 bytes (`head -c 40000`). A path outside those limits cannot be checked from the
+log.
+(Added 2026-12-17, second review.)
+
 ## Alternatives rejected
 Reverting D-003 in the same commit as D-004..D-007: rejected because it adds a fifth change to one
 run and the regression's cause is not established.

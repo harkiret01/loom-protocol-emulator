@@ -74,6 +74,15 @@ the refutation rests on the direction in the 62a9664 message (slow-corner path s
 better), which predates the run and was missed. The fetch register is still in the design; D-008
 records why it is kept for the next GDS run.
 
+Added 2026-12-17: the nom_slow_1p08V_125C row of the stapostpnr summary.rpt moved the other way
+from WS. Run 48169668663 -> run 48198015937: setup TNS -334.39 -> -125.74 ns (both cut off after
+two decimals in the printed table), setup violations 298 -> 52, reg-to-reg setup violations
+298 -> 15, reg-to-reg setup WS -3.8722 -> -6.4816 ns. Fewer endpoints fail and the total is
+smaller, while the worst path got worse. Source: the `57-openroad-stapostpnr/summary.rpt` table in
+`/tmp/run_48169668663.log` and `/tmp/run_48198015937.log` (from
+`gh run view <id> -R harkiret01/loom-protocol-emulator --log`), row `nom_slow_1p08V_125C`. This
+does not change the status: `predicted` and `falsified_if` are about WS.
+
 ## Audit
 Measured; awaiting decision-auditor.
 2026-12-17 decision-auditor REJECT on 60f143c: outcome meets falsified_if; status must be refuted; no record explained keeping the change.

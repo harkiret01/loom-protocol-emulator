@@ -1,0 +1,63 @@
+---
+id: D-010
+title: SPI mode 0 program - 5 clocks per bit (12 MHz SCK) so MISO is read after the synchronizer
+status: proposed
+date: 2026-12-17
+commits: []
+sources: []
+metric: tests/test_fastest_rates.py::test_spi_mode0_clkdiv1_12mhz and tb/test_rtl.py::test_spi_rtl[1] (pass/fail)
+baseline: the c8dcf79 program (programs/spi_mode0.loom, 2 words, 4 clocks per bit) fails both - SpiTarget replying 9F 12 34 AB CD returns CF 89 1A 55 E6 (test_fastest_rates) and 9F 12 34 AB returns CF 89 1A 55 (test_spi_rtl[1]); test_spi_rtl[2] passes; rerun 2026-12-17 in a scratch copy under /tmp with the working tree and the c8dcf79 program
+predicted: both tests pass with the 3-word, 5-clock program; SCK rising edges 5 clocks apart at clkdiv 1 (12 MHz at 60 MHz)
+falsified_if: either test fails with the new program, or a board test at 12 MHz SCK reads MISO shifted by a bit
+---
+## Context
+D-004 puts two flops on every input pad, so a level driven from outside is seen two clocks after
+the clock edge that first samples it (`docs/ISA.md`, "Input synchronization"). The c8dcf79
+`programs/spi_mode0.loom` is two instructions, 4 clocks per bit:
+`out pins, 1 side 0 [1]` (SCK low, MOSI changes) and `in pins, 1 side 1 [1]` (SCK high). Its `in`
+runs 2 clocks after SCK falls; before D-004 that read the MISO pad as it was 2 clocks after the
+fall. With D-004 the same `in` sees the pad as it was at the fall itself, before the target has
+shifted out its next bit, so every byte is read one bit late.
+
+loom-reviewer found this on c8dcf79: at clkdiv 1, SpiTarget replying 9F 12 34 AB CD returned
+CF 89 1A 55 E6 (each byte is the reply shifted right by one bit, with the previous bit in front);
+at clkdiv 2 it worked.
+
+Baseline rerun (2026-12-17): the repository's files copied to `/tmp/d010_base`, with
+`programs/spi_mode0.loom` replaced by `git show c8dcf79:programs/spi_mode0.loom` (the repository
+itself not touched), then
+`python3 -m pytest -p no:cacheprovider -q tests/test_fastest_rates.py::test_spi_mode0_clkdiv1_12mhz tb/test_rtl.py::test_spi_rtl`:
+"2 failed, 1 passed". test_fastest_rates got [207, 137, 26, 85, 230] (CF 89 1A 55 E6) for
+[159, 18, 52, 171, 205]; test_spi_rtl[1] got [207, 137, 26, 85] for [159, 18, 52, 171];
+test_spi_rtl[2] passed. The same command in the repository with the new program: "3 passed".
+
+## Decision
+`programs/spi_mode0.loom` (working tree), 3 words, 5 clocks per bit (2 low, 3 high):
+```
+out pins, 1   side 0 [1]   ; MOSI changes while SCK is low
+nop           side 1 [1]   ; SCK rises: the target samples MOSI
+in pins, 1    side 1       ; MISO as it was 2 clocks after SCK fell
+```
+`in` runs 4 clocks after SCK falls and, through the synchronizer, sees the MISO pad as it was
+2 clocks after the fall: the same margin the old program had before D-004.
+- `docs/protocols.md`: spi_mode0 3 words, fastest rate 15 MHz -> 12 MHz SCK (5 clocks per bit);
+  `spi_mode0` + `i2c` 24 -> 25 words (3 + 22).
+- `docs/ISA.md` (working tree): a "Round trip" paragraph says an answer to an output edge is
+  visible to the instruction issued 3 clocks after the one that made the edge, and that
+  `spi_mode0` reads MISO 4 clocks after it lowers SCK. This text change to a guarded file is
+  covered by this record; behaviour is unchanged (it restates D-004's two clocks plus one for the
+  output latch and the device).
+- Tests: `tests/test_fastest_rates.py` (new: every protocol at the fastest rate `docs/protocols.md`
+  gives, at clkdiv 1; the SPI test also checks SCK rising edges 5 clocks apart);
+  `tb/test_rtl.py::test_spi_rtl` parametrized over clkdiv 1 and 2 (was clkdiv 2 only).
+No change to `src/` or `loom/model.py` for this decision.
+
+## Alternatives rejected
+- Keep 4 clocks per bit and move the `in` into the falling-edge slot: the first and last bits of
+  a byte would be misaligned with autopush.
+- 8 clocks per bit (7.5 MHz SCK): 2 more clocks of margin than the chosen program, at a lower SCK
+  rate; not taken.
+
+## Outcome
+
+## Audit

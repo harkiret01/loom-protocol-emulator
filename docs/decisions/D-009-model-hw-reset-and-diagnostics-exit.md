@@ -6,7 +6,7 @@ date: 2026-12-08
 commits: [de55b9d]
 sources: []
 metric: tb/test_rtl.py::test_reset_mid_run_reloads_fetch_rtl (added in de55b9d, mid-run reset compared with the model) passing against the model and the RTL; GDS job result not changed by the diagnostics step
-baseline: before de55b9d - reset applied only at time 0 in tb, no model call for a mid-run reset; the diagnostics step in .github/workflows/gds.yaml ended with `[ -n "$f" ] && grep ...`, whose non-zero status (no metrics file or no match) was the step's
+baseline: before de55b9d - reset applied only at time 0 in tb, no model call for a mid-run reset; the diagnostics step in .github/workflows/gds.yaml ended with `[ -n "$f" ] && grep ...`, whose non-zero status (no metrics file or no match) was the step's exit status, so the step, which has no continue-on-error, failed the job in that case (`git show de55b9d^:.github/workflows/gds.yaml`)
 predicted: a mid-run rst_n pulse matches between model and RTL every cycle; the diagnostics step exits 0 whatever its greps find (de55b9d stated these as facts, no number)
 falsified_if: a mid-run reset test fails in tb/compare.py, or a GDS job fails in the diagnostics step (written when back-filled; de55b9d stated none)
 ---
@@ -34,5 +34,10 @@ None recorded in de55b9d.
 Status: stays `accepted` permanently. `predicted` and `falsified_if` were written on 2026-12-17,
 after de55b9d and its tests existed, so the record cannot pass decision-auditor check 5
 (predictions made first) and cannot become `verified`.
+
+Correction 2026-12-17: the `baseline` field was cut off after "was the step's"; completed to
+"... was the step's exit status, so the step, which has no continue-on-error, failed the job in
+that case". Source: `git show de55b9d^:.github/workflows/gds.yaml` (the step runs with `set +e`
+and `if: always()`, and its last command is that `[ -n "$f" ] && grep ...` line).
 
 ## Audit

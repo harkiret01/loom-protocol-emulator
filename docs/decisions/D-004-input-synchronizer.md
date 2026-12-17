@@ -7,8 +7,8 @@ commits: []
 sources: [P7, P9, P1]
 metric: slow-corner worst-path startpoint (nom_slow_1p08V_125C max.rpt / checks.rpt) and timing__setup__ws__corner:nom_slow_1p08V_125C
 baseline: run 48198015937 (62a9664) - worst slow-corner path starts at input port uio_in[2], ends at _42911_, arrival 23.763229 ns, WS -6.554932782100185 ns; a path from uio_in[3] to _42902_ is also in max.rpt
-predicted: no slow-corner setup path from an input port into SM logic; input ports end at the first synchronizer flop
-falsified_if: a reported slow-corner violating path starts at a ui_in/uio_in port and ends past the synchronizer flops
+predicted: no slow-corner setup path from a ui_in or uio_in port into SM or host-port logic; every ui_in/uio_in path ends at the first synchronizer flop (ext_s1, or sck_s/cs_s/mosi_s in loom_hostspi for ui_in[0..2]). rst_n is not synchronized and is outside this prediction
+falsified_if: a reported slow-corner violating path starts at a ui_in or uio_in port and ends past the first synchronizer flop (a path from rst_n does not count: D-004 does not synchronize rst_n)
 ---
 ## Context
 In run 48198015937 the worst slow-corner setup path starts at input port uio_in[2] (input external
@@ -20,15 +20,68 @@ later; synchronizing a multi-bit value bit by bit can give a mix of old and new 
 Gray codes are the remedy). P9: any added latency must be fixed, documented in the ISA and
 modelled cycle for cycle.
 
-No logic sits between the two flops: `ext_s1 <= pin_ext; ext_s2 <= ext_s1;` in `src/loom_core.v`
-(ext_s1 -> ext_s2 direct).
+In the RTL no logic sits between the two flops: `ext_s1 <= pin_ext; ext_s2 <= ext_s1;` in
+`src/loom_core.v` (ext_s1 -> ext_s2 direct). ui_in[0..2] also go to the host port
+(`src/project.v`), which already had its own synchronizers (`sck_s`, `cs_s`, `mosi_s` in
+`src/loom_hostspi.v`).
+
+**rst_n is not synchronized.** It is an input port like the pads: run 48198015937 logs
+"Setting input delay to: 3.32" for the design, and LibreLane's base.sdc applies `set_input_delay`
+to all inputs except `clk` (`set_input_delay ... $all_inputs_wo_clk_rst`, where the lines that would
+remove a reset port are commented out; checked in the base.sdc of librelane 3.1.0rc1). It feeds logic directly: `src/project.v` passes `rst_n` to `loom_core`
+and `loom_hostspi`, and `src/loom_core.v` uses `!rst_n` in `pc_d`, `fresh` and `instr_r` and as the
+synchronous reset of the pin latches and SM registers (`if (!rst_n)` in `always @(posedge clk)`;
+likewise `src/loom_sm.v` and `src/loom_hostspi.v`). D-004 adds no flops on it.
+Tiny Tapeout's documentation does not say that rst_n is synchronized to clk before it reaches a
+project. https://tinytapeout.com/specs/gpio/ and https://tinytapeout.com/specs/clock/ (read
+2026-12-17) say "Internally, both the `clk` and `rst_n` pins are handled like any other input
+pins"; https://tinytapeout.com/hdl/important (read 2026-12-17) gives only "reset_n - low to reset".
+None of the three mentions a reset synchronizer. So whether rst_n is synchronized could not be
+confirmed, and Loom must assume it is not.
+Risk: STA times rst_n as if it changed 3.32 ns after a clock edge. If the outside world releases
+rst_n near a clock edge, flops it reaches through different delays can leave reset in different
+clocks, or go metastable, so the SMs and the host port could start out of step. A reset
+synchronizer (assert at once, release through two flops) would be a separate decision with its own
+record; it is not part of D-004.
+
+Resolution time of the synchronizer (P7: delay between the flops subtracts from it). Estimate
+S = Tc - t_cq - t_setup at Tc = 16.6 ns (`CLOCK_PERIOD` in `src/config.json`), using the flop the
+flow used: run 48198015937 maps all 1779 `$_DFF_PN0_` flops to `sg13cmos5l_dfrbpq_1`. Values from
+the cell in `sg13cmos5l_stdcell_slow_1p08V_125C.lib` (time unit 1 ns; nom 1.08 V, 125 C), table
+entries read directly, no interpolation, each chosen on the pessimistic side:
+- t_cq: CLK -> Q (`rising_edge`), table TIMING_DELAY_7x7ds1 (index_1 input_net_transition,
+  index_2 total_output_net_capacitance), entry index_1 = 0.174 ns (first index above the 0.15 ns
+  clock transition set by base.sdc; the leaf clock slew printed at _42887_/CLK in the same run is
+  0.053804 ns), index_2 = 0.0234 pF (first index above the one D pin ext_s1 drives, 0.00134516 pF):
+  cell_rise 0.422251 ns, cell_fall 0.409041 ns; t_cq = 0.422251 ns.
+- t_setup: D `setup_rising`, table CONSTRAINT_4x4 (index_1 constrained_pin_transition, index_2
+  related_pin_transition), entry index_1 = 0.51636 ns (first index above the Q rise transition
+  0.159419 ns at the t_cq entry), index_2 = 0.0186 ns (lowest clock slew; setup falls as clock slew
+  rises): rise_constraint 0.39659 ns, fall_constraint 0.404077 ns; t_setup = 0.404077 ns.
+- S = 16.6 - 0.422251 - 0.404077 = 15.773672 ns; with the 0.25 ns clock uncertainty from base.sdc,
+  15.523672 ns. Clock skew between the two flops and any delay cell on ext_s1 -> ext_s2 reduce it
+  further and are not in this estimate.
+"Nothing between the flops" holds for the RTL only. Hold repair can insert delay cells on a direct
+flop-to-flop path such as ext_s1 -> ext_s2: in run 48198015937 ResizerTimingPostCTS
+(`repair_timing -hold`, hold margin 0.1 ns) found 1585 endpoints with hold violations and
+"Inserted 1682 hold buffers". Whether any land on ext_s1 -> ext_s2 can be read only from the next
+run's netlist or timing reports.
+The liberty file gives no metastability time constant (tau) or window, and none of the papers in
+`docs/research/papers.md` gives one for this process, so MTBF was not computed.
+
+The same commit as the RTL, c8dcf79, also changed the model so that a pin the chip drives
+(`uo_out`, `uio` with `oe` set) reads its output latch (`Loom._seen` in `loom/model.py`: `pin_out`
+instead of the resolved `level`), as docs/ISA.md and the RTL already said. This fixed a model/RTL
+mismatch that predates D-004 (a device pulling such a pin low made them disagree); source:
+`git show c8dcf79 -- loom/model.py` and the c8dcf79 message.
 
 ## Decision
 ISA change (`docs/ISA.md`, "Input synchronization"; register `0x43` note): every input pad passes
 through two flip-flops before anything reads it. A level driven from outside reaches the SMs
 (`in`, `mov ... pins`, `wait`, `jmp pin`, `wait match`) and the host pin-level register (`0x43`) two
-clocks after it appears on the pad. Pins the chip drives itself (`uo_out`, and `uio` pins with
-`oe`=1) are seen in the same clock from the output latch.
+clocks after the clock edge that first samples it (`ext_s1`), which is one to two clock periods
+after the pad itself changes. Pins the chip drives itself (`uo_out`, and `uio` pins with `oe`=1)
+are seen in the same clock from the output latch. rst_n is not covered (see Context).
 - RTL: `src/loom_core.v`, `ext_s1`/`ext_s2` (24 bits each, no reset) sampling `pin_ext`; `level`
   takes `ext_s2` for `ui_in` and for `uio` with `oe`=0.
 - Model: `loom/model.py`, `ext_hist` (two-entry history) and `settle()`.
@@ -43,11 +96,16 @@ Multi-pin reads (P7): each pad bit is synchronized on its own. When several inpu
 about the same time, a read of more than one pin (`in pins` with n > 1, `mov ... pins`,
 `wait match`, register `0x43`) can see a mix of old and new levels for one clock. Loom's protocols
 are serial (one data pin sampled per clock); a parallel bus must be sampled after it has settled.
-`docs/ISA.md` ("Input synchronization") is being updated to state both points (working tree,
-not yet committed when this was written).
+Correction 2026-12-17: an earlier version said here that `docs/ISA.md` was still being updated to
+state both points and was not yet committed. That was stale: "Input synchronization" in c8dcf79
+already states the one-clock uncertainty and the bit-by-bit mix (`git show c8dcf79 -- docs/ISA.md`).
 
 Ships in one commit and one GDS run together with D-005, D-006 and D-007; their effects on timing,
 area and wirelength cannot be separated in that run.
+
+Revised 2026-12-17 (second review, before any GDS run of the change): `predicted` and
+`falsified_if` narrowed from "an input port" to ui_in/uio_in, because rst_n is an input port that
+D-004 does not synchronize; the Decision's latency wording made to match the rule above.
 
 ## Alternatives rejected
 None recorded. The two flops sit directly on the pad levels with nothing between them (P7: logic

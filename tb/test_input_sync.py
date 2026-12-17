@@ -92,3 +92,21 @@ def test_own_driven_pin_reads_its_latch_when_a_device_pulls_low_rtl():
     h.run(10)
     assert h.lm.sms[0].x & 1 == 1
     h.compare()
+
+
+def test_level_register_shows_outside_levels_two_clocks_late_rtl():
+    """Host register 0x43 (pin levels) reads the synchronized levels: the RTL's reads are compared
+    with the model's. trace[j] is the pad after clock j; the read in clock j shows what the two flops
+    hold then, so the drop appears 3 entries later (1 for the trace offset, 2 for the flops)."""
+    p = assemble("irq wait 0")
+    h = Harness()
+    h.load(p)
+    h.configure(0, p)
+    h.set_pins(1 << 16, 1 << 16, dirs=1 << 16)            # one driven pin, read from its latch
+    h.lm.devices.append(Step(3, AT))
+    h.run(AT + 8, lambda j, lm: ("level",))
+    pad = [(lv >> 3) & 1 for lv in h.lm.trace]
+    seen = [(r >> 3) & 1 for r in h.reads]
+    assert seen.index(0) - pad.index(0) == 3, (pad, seen)
+    assert all((r >> 16) & 1 for r in h.reads)
+    h.compare()

@@ -1,9 +1,12 @@
 .program spi_mode0
 ; SPI controller, mode 0 (CPOL=0, CPHA=0). Side-set = SCK, OUT pin = MOSI, IN pin = MISO.
 ; Use autopull/autopush with an 8-bit threshold, shifting left (MSB first).
-; SCK period = 4 instruction cycles; SCK stays low while the TX FIFO is empty.
+; SCK period = 5 instruction cycles (2 low, 3 high); SCK stays low while the TX FIFO is empty.
+; MISO is read 4 clocks after SCK falls: the input synchronizer shows the pin as it was two clocks
+; earlier, so the target has 2 clocks after its shift edge to drive the bit (docs/ISA.md, Pins).
 .side_set 1
 .wrap_target
     out pins, 1   side 0 [1]   ; MOSI changes while SCK is low
-    in pins, 1    side 1 [1]   ; MISO sampled as SCK rises
+    nop           side 1 [1]   ; SCK rises: the target samples MOSI
+    in pins, 1    side 1       ; MISO as it was 2 clocks after SCK fell
 .wrap
