@@ -11,6 +11,7 @@ predicted: slow-corner setup WS better than the baseline once the fanout-buffer 
 falsified_if: slow-corner setup WS not better than -6.53 ns (written when back-filled; 0e86583 stated none)
 ---
 ## Context
+Back-filled 2026-12-17; only the direction stated in the original commit message predates the measurement.
 Back-filled on 2026-12-17 from commit 0e86583 and GDS runs 48134468843 and 48169668663.
 
 From the 0e86583 message: after D-001 the typical and fast corners met 60 MHz (setup WS +1.92 /
@@ -57,5 +58,11 @@ Prediction (direction): met. Slow-corner WS improved by 2.66 ns but still fails 
 
 Points to verified for the stated direction.
 
+Status (2026-12-17): stays `accepted` permanently; "points to verified" above does not apply. `predicted`'s threshold and `falsified_if` were written on
+2026-12-17, after run 48169668663 existed, so the record cannot pass decision-auditor check 5
+(predictions made first) and cannot become `verified`. Only the direction in the 0e86583 message
+was stated before the measurement.
+
 ## Audit
 Measured; awaiting decision-auditor.
+2026-12-17 decision-auditor REJECT on 60f143c: falsified_if and numeric thresholds were written after the measurements existed (back-filled); the record must say so.

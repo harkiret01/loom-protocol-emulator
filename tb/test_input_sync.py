@@ -25,10 +25,11 @@ PROGRAMS = {
     "wait_gpio": ("wait 0 gpio 3\nset pins, 1\nirq wait 0", 3, {}),
     "wait_pin": ("wait 0 pin 2\nset pins, 1\nirq wait 0", 18, {"in_base": 16}),
     "jmp_pin": ("top:\njmp pin top\nset pins, 1\nirq wait 0", 18, {"jmp_pin": 18}),
+    "wait_match": ("wait match\nset pins, 1\nirq wait 0", 3, {"in_base": 3, "match_mask": 1, "match_value": 0}),
     "in_pins": ("top:\nin pins, 1\nmov x, isr\nmov isr, null\njmp x-- top\nset pins, 1\nirq wait 0", 3, {"in_base": 3}),
 }
 # pad edge seen in trace[AT - 1]; the reacting instruction's write shows LATENCY entries later
-LATENCY = {"wait_gpio": 4, "wait_pin": 4, "jmp_pin": 4, "in_pins": 9}
+LATENCY = {"wait_gpio": 4, "wait_pin": 4, "jmp_pin": 4, "wait_match": 4, "in_pins": 9}
 
 
 def first(trace, pin, value):
@@ -61,4 +62,33 @@ def test_own_output_seen_in_the_same_clock_rtl():
     h.run(12)
     sm = h.lm.sms[0]
     assert sm.x & 1 == 1 and sm.y & 1 == 0
+    h.compare()
+
+
+def test_in_pins_samples_two_clocks_late_rtl():
+    """`in pins, 1` every clock (wrap on itself): the ISR holds the last 32 samples, so the position of
+    the 1 -> 0 step pins the latency to the exact clock."""
+    p = assemble("in pins, 1")
+    h = Harness()
+    h.load(p)
+    h.configure(0, p, in_base=3, wrap=0, wrap_target=0)
+    h.lm.devices.append(Step(3, AT))
+    h.run(AT + 20)
+    isr = h.lm.sms[0].isr
+    # shift right: the newest sample is bit 31. 18 zero samples after the pad drops; a one-flop
+    # synchronizer would give 19 (0x1FFF), a three-flop one 17 (0x7FFF)
+    assert isr == 0x3FFF, hex(isr)
+    h.compare()
+
+
+def test_own_driven_pin_reads_its_latch_when_a_device_pulls_low_rtl():
+    """uio pin with oe set and latch 1 while an outside device pulls it low: the program reads the latch."""
+    p = assemble("mov x, pins\nirq wait 0")
+    h = Harness()
+    h.load(p)
+    h.configure(0, p, in_base=16)
+    h.set_pins(1 << 16, 1 << 16, dirs=1 << 16)
+    h.lm.devices.append(Step(16, 0))
+    h.run(10)
+    assert h.lm.sms[0].x & 1 == 1
     h.compare()

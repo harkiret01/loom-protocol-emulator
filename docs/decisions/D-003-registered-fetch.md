@@ -1,7 +1,7 @@
 ---
 id: D-003
 title: Register the instruction fetch to take the 32:1 imem read off the slow-corner path
-status: accepted
+status: refuted
 date: 2026-12-08
 commits: [62a9664, de55b9d]
 sources: [P1, P9]
@@ -11,6 +11,11 @@ predicted: about 4.0 ns of PC -> imem delay removed from the worst slow-corner p
 falsified_if: slow-corner setup WS not better than the baseline -3.872 ns (written when back-filled; 62a9664 stated none)
 ---
 ## Context
+Back-filled 2026-12-17; only the direction stated in the original commit message predates the measurement.
+The 62a9664 message (written before run 48198015937) states the direction: take the 32:1 imem read
+(about 4.0 ns) off the slow-corner path. `predicted`'s number, `falsified_if` and the -3.872 ns
+threshold were written on 2026-12-17, after run 48198015937 existed.
+
 Back-filled on 2026-12-17 from commits 62a9664 and de55b9d and GDS runs 48169668663 and 48198015937.
 
 From the 62a9664 message: after D-002 the slow corner was at WS -3.87 ns (typ +3.59, fast +7.69 ns,
@@ -55,5 +60,20 @@ Prediction: missed. Slow-corner WS got worse by 2.68 ns (-3.872 -> -6.555) and t
 The change is still in the design. D-005 targets the cause found in this run (synthesis buffer
 chains on the reg-to-reg path); D-004 targets the new worst path, which starts at an input port.
 
+Correction 2026-12-17: the sentence above that D-005 "targets the cause found in this run" is
+wrong. The baseline run 48169668663 already had a 20-buffer chain on its worst path
+(_42102_ -> _42161_: _34894_ ... fanout643, 5.175761 -> 13.901515 ns, summed cell delay 8.563022 ns;
+counted from the nom_slow max.rpt path in `/tmp/run_48169668663.log`, buffer cells sg13cmos5l_buf_*
+between non-buffer cells, clock buffers excluded). Buffer chains were present before and after
+62a9664, so they do not explain the 2.68 ns regression. The cause of the regression is not
+established. D-005 and D-004 address the worst paths of run 48198015937, not the regression.
+
+Status refuted (2026-12-17): the measured slow-corner WS -6.554932782100185 ns is worse than the
+baseline -3.8721862368090236 ns, which meets `falsified_if`. Because `falsified_if` was back-filled,
+the refutation rests on the direction in the 62a9664 message (slow-corner path shorter, so WS
+better), which predates the run and was missed. The fetch register is still in the design; D-008
+records why it is kept for the next GDS run.
+
 ## Audit
 Measured; awaiting decision-auditor.
+2026-12-17 decision-auditor REJECT on 60f143c: outcome meets falsified_if; status must be refuted; no record explained keeping the change.

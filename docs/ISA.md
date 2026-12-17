@@ -29,7 +29,9 @@ Shared state: 8 IRQ flags, the pin output latches and the pin direction latches.
 
 **Pins:** 24 in one numbering. 0–7 are `ui_in` (input only), 8–15 are `uo_out` (output only) and 16–23 are `uio` (bidirectional). Undriven pins read 1 (pull-up). Open-drain buses keep the output latch at 0 and switch the direction bit.
 
-**Input synchronization:** every input pad passes through two flip-flops before anything reads it, because the outside world is not clocked by `clk`. A level driven from outside is seen by `in`, `mov … pins`, `wait`, `jmp pin`, `wait match` and the host's pin-level register (`0x43`) **two clocks after it appears on the pad**. A pin the chip drives itself (`uo_out`, or a `uio` pin with its direction bit set) is seen in the same clock, from its output latch. Protocol programs sample at least two clocks after the edge they react to: at clkdiv 1 a response to an output edge is visible to the third instruction after the one that made the edge.
+**Input synchronization:** every input pad passes through two flip-flops, with no logic between them, before anything reads it, because the outside world is not clocked by `clk`. A level driven from outside is seen by `in`, `mov … pins`, `wait`, `jmp pin`, `wait match` and the host's pin-level register (`0x43`) **two clocks after the clock edge that first samples it**. Because the pad changes at an arbitrary time, that is one to two clock periods after the change itself (and an edge that arrives right at a clock edge may be sampled one clock later). A pin the chip drives itself (`uo_out`, or a `uio` pin with its direction bit set) reads its output latch in the same clock, whatever an outside device does to the pad.
+
+Each pad bit is synchronized on its own. When several input pins change at about the same time, a read of more than one pin (`in pins, n` with n > 1, `mov … pins`, `wait match`, `0x43`) can see some of them changed and others not for one clock. Serial protocols sample one data pin per clock and are not affected; a parallel bus must be read after it has settled (for example one clock after its strobe is seen). Protocol programs sample at least two clocks after the edge they react to: at clkdiv 1 a response to an output edge is visible to the third instruction after the one that made the edge.
 
 ## Timing rules
 
@@ -92,7 +94,7 @@ Shared state: 8 IRQ flags, the pin output latches and the pin direction latches.
 - When two SMs write the same pin in one cycle, the higher-numbered SM wins.
 - Within one SM, the instruction's own pin write wins over its side-set.
 - For IRQ flags, a set wins over a clear.
-- Every SM sees pins and IRQ flags as they were at the start of the cycle.
+- Every SM sees IRQ flags, and the pins the chip drives, as they were at the start of the cycle; levels driven from outside arrive through the input synchronizer (two clocks late, see Pins).
 - A host write to a full TX FIFO is refused, even if the SM reads from that FIFO in the same cycle.
 
 **Pin bases** (out, set, in, side-set) may be 0–31; pin numbers wrap modulo 24. A `jmp_pin` of 24 or more reads as 0.

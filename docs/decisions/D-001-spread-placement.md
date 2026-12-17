@@ -11,6 +11,7 @@ predicted: less routing congestion than the baseline (6718574 stated a direction
 falsified_if: global-routing overflow not lower than the baseline (written when back-filled; 6718574 stated none)
 ---
 ## Context
+Back-filled 2026-12-17; only the direction stated in the original commit message predates the measurement.
 Back-filled on 2026-12-17 from commit 6718574 and GDS runs 48072025921 and 48134468843.
 
 From the 6718574 message: the f131ad8 run met setup after CTS (pre-route STA about 140 MHz at the
@@ -61,5 +62,11 @@ did not close slow-corner timing.
 Correction note: the 0e86583 message reports "overflowed GRT tiles 20% -> 6%"; those figures are
 the global-placement GPL-0042 estimate, not global routing (which went 10850 -> 0).
 
+Status (2026-12-17): stays `accepted` permanently; "points to verified" above does not apply. `predicted`'s threshold and `falsified_if` were written on
+2026-12-17, after run 48134468843 existed, so the record cannot pass decision-auditor check 5
+(predictions made first) and cannot become `verified`. Only the direction in the 6718574 message
+was stated before the measurement.
+
 ## Audit
 Measured; awaiting decision-auditor.
+2026-12-17 decision-auditor REJECT on 60f143c: falsified_if and numeric thresholds were written after the measurements existed (back-filled); the record must say so.

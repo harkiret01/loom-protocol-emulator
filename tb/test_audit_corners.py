@@ -463,7 +463,7 @@ class RestartHarness(Harness):
         for k in enable:
             lm.sms[k].enabled = True
         self.setup_lines = len(self.lines)
-        lm.settle()
+        lm.settle(ext=0xFFFFFF)   # the setup clocks drive no pins from outside
         self.model_states = []
         pending = False
         for j in range(cycles):

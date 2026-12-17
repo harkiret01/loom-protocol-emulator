@@ -138,12 +138,12 @@ class Loom:
         return e
 
     def _seen(self, ext_sync):
-        """Pins as the state machines see them: a pin the chip drives reads its resolved level now;
+        """Pins as the state machines see them: a pin the chip drives reads its output latch now;
         any other pin reads the synchronized outside level (two clocks old)."""
         lv = 0
         for p in range(isa.NUM_PINS):
             if p in isa.OUTPUT_ONLY or (p not in isa.INPUT_ONLY and (self.pin_oe >> p) & 1):
-                v = (self.level >> p) & 1
+                v = (self.pin_out >> p) & 1
             else:
                 v = (ext_sync >> p) & 1
             lv |= v << p
