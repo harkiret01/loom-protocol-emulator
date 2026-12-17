@@ -9,6 +9,7 @@ Checks:
   chip         cocotb test/       (top level through its pins only, via the SPI host port)
   size         Yosys generic synthesis: cells and flip-flops vs docs/ppa_budget.json
   coverage     functional coverage bins hit by the model tests + random programs (loom/coverage.py)
+  decisions    docs/decisions/ is well formed and INDEX.md agrees with it (scripts/check_decisions.py)
 
 Exit 0: all pass. Exit 1: something failed. Exit 2: a check could not run.
 Writes a JSON report (--out) with git commit, a hash of the RTL, and every result.
@@ -111,6 +112,11 @@ def check_coverage(fuzz):
             "missing": missing}
 
 
+def check_decisions():
+    rc, out = sh([sys.executable, "scripts/check_decisions.py"])
+    return {"status": "pass" if rc == 0 else "fail", "tail": out.strip().splitlines()[-10:]}
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--fuzz", type=int, default=30, help="random-program seeds for the RTL comparison")
@@ -129,7 +135,8 @@ def main():
                      ("rtl_compare", lambda: check_pytest("tb", {"LOOM_FUZZ": str(args.fuzz)})),
                      ("chip", check_chip),
                      ("size", lambda: check_size(budget)),
-                     ("coverage", lambda: check_coverage(args.fuzz))]:
+                     ("coverage", lambda: check_coverage(args.fuzz)),
+                     ("decisions", check_decisions)]:
         if name in skip:
             checks[name] = {"status": "not_run", "why": "skipped"}
             continue

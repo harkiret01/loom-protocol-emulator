@@ -1,0 +1,59 @@
+---
+id: D-003
+title: Register the instruction fetch to take the 32:1 imem read off the slow-corner path
+status: accepted
+date: 2026-12-08
+commits: [62a9664, de55b9d]
+sources: [P1, P9]
+metric: timing__setup__ws__corner:nom_slow_1p08V_125C and timing__setup__ws__corner:nom_typ_1p20V_25C
+baseline: run 48169668663 (0e86583) - slow -3.8721862368090236 ns, typ 3.5863917295487755 ns, fast 7.6936308390655075 ns; worst slow path _42102_ -> _42161_, arrival 21.178350 ns
+predicted: about 4.0 ns of PC -> imem delay removed from the worst slow-corner path (62a9664 message), so slow-corner WS better than -3.87 ns
+falsified_if: slow-corner setup WS not better than the baseline -3.872 ns (written when back-filled; 62a9664 stated none)
+---
+## Context
+Back-filled on 2026-12-17 from commits 62a9664 and de55b9d and GDS runs 48169668663 and 48198015937.
+
+From the 62a9664 message: after D-002 the slow corner was at WS -3.87 ns (typ +3.59, fast +7.69 ns,
+hold positive everywhere, utilization 30.9%). The worst path still started at the PC: about 4.0 ns
+from the PC flop through its fanout buffers and the 32:1 imem read before the instruction bits fan
+out into decode and the shifter.
+
+## Decision
+`src/loom_core.v` holds each SM's instruction in a register `instr_r` that always equals
+`imem[pc]`: loaded from the address the PC moves to (issue or restart, `fetch`/`fetch_pc` from
+`src/loom_sm.v`) and forwarding host writes to that address. No change to behaviour or the ISA; the
+model is unchanged; simulation checks the invariant every clock (`LOOM_SIM_CHECKS`). Cells 16,521 ->
+16,879, flops 1,757 -> 1,779 (62a9664 message). de55b9d added tests for the reset reload of
+`instr_r` and defined `LOOM_SIM_CHECKS` in the cocotb build (no hardware change).
+
+## Alternatives rejected
+None recorded in 62a9664.
+
+## Outcome
+Run 48198015937 (commit 62a9664; the only design change from run 48169668663). The run for de55b9d
+(48201182135) was cancelled; de55b9d has no hardware change.
+Command: `gh run view 48198015937 -R harkiret01/loom-protocol-emulator --log > /tmp/run_48198015937.log`,
+then `grep -E 'timing__setup__ws|timing__hold__ws|utilization|wirelength|Startpoint|Endpoint|slack \('`.
+
+Timing (metrics.csv):
+- timing__setup__ws__corner:nom_slow_1p08V_125C -6.554932782100185 (baseline -3.8721862368090236; fmax 43.3246 MHz, baseline 48.8468)
+- timing__setup__ws__corner:nom_typ_1p20V_25C 0.8601759548112571 (baseline 3.5863917295487755)
+- timing__setup__ws__corner:nom_fast_1p32V_m40C 5.281501607769519 (baseline 7.6936308390655075)
+- timing__hold__ws fast/typ/slow 0.10703077616026914 / 0.2843217963764318 / 0.6025103919653602
+- design__instance__utilization 0.310554 (baseline 0.308967); route__wirelength 2391761 (baseline 2395935)
+
+Printed slow-corner paths (checks.rpt / max.rpt, nom_slow_1p08V_125C):
+- worst: input port uio_in[2] -> _42911_, arrival 23.763229 ns, slack -6.554933 (input external
+  delay 3.32 ns, then input6, mux2 _24660_ and a logic cone into the SM).
+- next: _42887_ -> _42895_ (reg to reg), arrival 23.562822 ns, slack -6.481599, through a chain of
+  22 cascaded buffers (see D-005).
+- next: input port uio_in[3] -> _42902_ (slack not printed; report cut at 40000 bytes).
+
+Prediction: missed. Slow-corner WS got worse by 2.68 ns (-3.872 -> -6.555) and typ by 2.73 ns
+(3.586 -> 0.860). Points to refuted.
+
+The change is still in the design. D-005 targets the cause found in this run (synthesis buffer
+chains on the reg-to-reg path); D-004 targets the new worst path, which starts at an input port.
+
+## Audit
+Measured; awaiting decision-auditor.
