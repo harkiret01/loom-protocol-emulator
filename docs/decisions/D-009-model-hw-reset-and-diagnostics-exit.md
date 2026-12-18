@@ -61,5 +61,12 @@ at reset values, but its program uses only `set x` and `jmp`, so the pin mapping
 RTL differed, never showed. The defect predates cc651ec. Its fix is
 D-011. Status refuted (2026-12-18).
 
+2026-12-18 (decision-auditor REJECT on 4e3c212): D-011 supersedes this record's `loom/model.py`
+half (`hw_reset()` now gives each SM `reset_config()`, the RTL's reset values). D-012 records why
+this record's other half, `exit 0   # diagnostics only: never fail the job` in
+`.github/workflows/gds.yaml`, is kept. This record stays `refuted`; its status field is not
+`superseded` because only one half is replaced.
+
 ## Audit
 2026-12-17 decision-auditor APPROVE on c8dcf79 (decision log D-001..D-009): minors on this record: a truncated sentence; the meaning of `accepted` for back-filled records (D-001, D-002, D-009). Other minors on D-003, D-004, D-005, D-008.
+2026-12-18 decision-auditor REJECT on 4e3c212: major on this record: refuted for its hw_reset half, but its other change, `exit 0` in the gds.yaml diagnostics step, is still in the design with no record explaining it (D-012 written; dated note in Outcome). Minors on D-011 (`predicted` not marked back-filled) and D-004 (`commits` lacks c8ee076).

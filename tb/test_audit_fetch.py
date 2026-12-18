@@ -361,10 +361,11 @@ def test_audit_fetch_random_host_traffic_rtl(seed):
 @pytest.mark.parametrize("when", ["power_on", "mid_run_reset"])
 def test_audit_config_reset_values_rtl(when):
     """A state machine enabled after a reset without its configuration being written again runs
-    with the configuration registers' reset values. The model (SMConfig defaults, used by Loom()
-    and by Loom.hw_reset, "every register to its reset value") and the RTL (loom_core reset:
-    PINCTRL = 0, EXECCTRL = 0x7C00) must agree on them; here they differ on the pin mapping
-    (set_base/set_count, out_base/out_count, in_base, sideset_base, jmp_pin)."""
+    with the configuration registers' reset values (docs/ISA.md, "Reset values"). The model
+    (reset_config(), used by Loom() and Loom.hw_reset) and the RTL (loom_core reset: PINCTRL = 0,
+    EXECCTRL = 0x7C00) must agree on them. Until 4e3c212 the model used SMConfig()'s defaults and
+    differed on the pin mapping (set_base/set_count, out_base/out_count, in_base, sideset_base,
+    jmp_pin); this test found it."""
     h = Harness()
     p = assemble("""
         set pins, 1

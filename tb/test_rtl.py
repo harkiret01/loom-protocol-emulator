@@ -458,8 +458,8 @@ def test_in_crc_read_latency_rtl(gap):
 
 @pytest.mark.parametrize("at", range(10))
 def test_imem_write_at_pc_rtl(at):
-    """Host writes to the instruction the SM is on, or is about to fetch, take effect at once (the SM
-    reads imem[pc] in the same clock; this pinned the forwarding of the registered fetch while it
+    """Host writes to the instruction the SM is on, or is about to fetch, take effect from the SM's next
+    issue (docs/ISA.md, "Instruction memory writes while running"); this pinned the forwarding of the registered fetch while it
     existed, 62a9664 to cc651ec)."""
     h = Harness()
     p = assemble("""

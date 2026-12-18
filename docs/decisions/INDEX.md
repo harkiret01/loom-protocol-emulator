@@ -13,3 +13,4 @@
 | [D-009](D-009-model-hw-reset-and-diagnostics-exit.md) | Model hw_reset() for mid-run resets; GDS diagnostics step cannot fail the job | refuted |
 | [D-010](D-010-spi-mode0-five-clocks-per-bit.md) | SPI mode 0 program: 5 clocks per bit (12 MHz SCK) so MISO is read after the synchronizer | accepted |
 | [D-011](D-011-model-spec-config-reset-values.md) | Model and spec state the configuration reset values the RTL has | proposed |
+| [D-012](D-012-keep-gds-diagnostics-exit-0.md) | Keep the GDS diagnostics step from failing the job | proposed |

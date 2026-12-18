@@ -3,7 +3,7 @@ id: D-004
 title: Two-flop synchronizer on every input pad (outside levels seen two clocks late)
 status: accepted
 date: 2026-12-17
-commits: [60f143c, c8dcf79, bb8c7f6, 3cc0876, 41febfc]
+commits: [60f143c, c8dcf79, bb8c7f6, 3cc0876, 41febfc, c8ee076]
 sources: [P7, P9, P1]
 metric: slow-corner worst-path startpoint (nom_slow_1p08V_125C max.rpt / checks.rpt) and timing__setup__ws__corner:nom_slow_1p08V_125C
 baseline: run 48198015937 (62a9664) - worst slow-corner path starts at input port uio_in[2], ends at _42911_, arrival 23.763229 ns, WS -6.554932782100185 ns; a path from uio_in[3] to _42902_ is also in max.rpt
@@ -241,3 +241,4 @@ re-measures it.
 2026-12-18 decision-auditor APPROVE on 3cc0876: minors: D-004 'not yet committed' wording stale (Correction 2026-12-18 in Context); Audit sections incomplete. Other minor on D-002.
 2026-12-18 research-reviewer APPROVE on 3cc0876: minors on this record: stale bullet; the uio own-drive rule has no cited source and the pull-up rise time is not modelled (docs/ISA.md states the rise-time caveat since 41febfc; source note added to Context 2026-12-18).
 2026-12-18 decision-auditor REJECT on cc651ec (Outcomes of D-004..D-008 from run 50216780292): status stays accepted; cannot be verified from a shared run, and only violating paths are reported (the prediction covers every ui_in/uio_in path). Findings on this record: hold repair on ext_s1 -> ext_s2 is readable from the log (ResizerTimingPostCTS rows name ext_s2[22], ext_s2[17], ext_s2[3] /D; Resized and Cloned 0); the 41febfc bullet quotes ISA wording c8ee076 replaced (both: dated corrections 2026-12-18). Other findings on D-003, D-005, D-007, D-008.
+2026-12-18 decision-auditor REJECT on 4e3c212: minor on this record: `commits` lacked c8ee076, which carries `Decision: D-004` and changes docs/ISA.md (`git show --stat c8ee076`; added). Major on D-009 (`exit 0` half unrecorded; D-012 written); minor on D-011 (`predicted` not marked back-filled).

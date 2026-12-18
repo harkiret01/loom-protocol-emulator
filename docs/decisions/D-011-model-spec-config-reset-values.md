@@ -7,7 +7,7 @@ commits: []
 sources: []
 metric: tb/test_audit_fetch.py::test_audit_config_reset_values_rtl[power_on] and [mid_run_reset] (pass/fail), and the pass count of `python3 -m pytest -q tests tb`
 baseline: both cases fail on 9819f91 (cc651ec plus the audit tests, a33353e cherry-picked) - [power_on] "cycle 0: pin_out: model 0x10000 rtl 0x0", [mid_run_reset] "cycle 6: pin_out: model 0x10000 rtl 0x0" (exported copy of HEAD, `python3 -m pytest -p no:cacheprovider -q tb/test_audit_fetch.py -k config_reset`, "2 failed", 2026-12-18)
-predicted: both cases pass, and every other test in tests/ and tb/ still passes (516 passed with the working-tree change, 2026-12-18); no change to src/, so cells and timing unchanged
+predicted: both cases pass, and every other test in tests/ and tb/ still passes (516 passed with the working-tree change, 2026-12-18); no change to src/, so cells and timing unchanged. Back-filled: the change and the 516-pass run existed before this field was written, so this record cannot become verified
 falsified_if: either case fails, or any other model/RTL test fails with the new reset configuration
 ---
 ## Context
@@ -60,3 +60,4 @@ change to `src/`.
 ## Outcome
 
 ## Audit
+2026-12-18 decision-auditor REJECT on 4e3c212: minor on this record: `predicted` did not say it was back-filled (the change and the 516-pass run came first), so it could be read as verifiable (front matter now says so). Major on D-009 (`exit 0` half unrecorded; D-012 written); minor on D-004 (`commits` lacks c8ee076).
