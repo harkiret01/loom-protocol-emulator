@@ -37,6 +37,14 @@ to its first 40000 bytes (`head -c 40000`). A path outside those limits cannot b
 log.
 (Added 2026-12-17, second review.)
 
+How such a path is judged (added 2026-12-17, research-reviewer on bb8c7f6): a top-20 path whose
+full text lies beyond the first 40000 bytes of max.rpt cannot be checked from the log for the
+fetch mux. Its Endpoint line (in the start/end list) still shows whether it ends at `instr_r`, and
+its Startpoint line whether it starts there; either counts toward `falsified_if`. Whether it passes
+through the fetch mux cannot be read, so it is recorded as "not checked", not as passing. The
+Outcome lists the not-checked paths by number; if any exist, the prediction "no top-20 path passes
+through instr_r or the fetch mux" is not met in full and is stated as unconfirmed for those paths.
+
 ## Alternatives rejected
 Reverting D-003 in the same commit as D-004..D-007: rejected because it adds a fifth change to one
 run and the regression's cause is not established.

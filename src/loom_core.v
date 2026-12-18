@@ -17,7 +17,7 @@ module loom_core #(parameter N_SM = 2) (
     input  wire [7:0]  addr,
     input  wire [31:0] wdata,
     output reg  [31:0] rdata,
-    input  wire [23:0] pin_ext,        // what the outside world drives on each pin
+    input  wire [23:0] pin_ext,        // pad levels (a uio pad includes the chip's own drive)
     output reg  [23:0] pin_out,
     output reg  [23:0] pin_oe,
     output wire [23:0] level,

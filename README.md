@@ -1,7 +1,7 @@
 # Loom: a programmable protocol engine for Tiny Tapeout
 
 Loom is a small chip that speaks serial protocols from firmware. Two state machines run timing-exact programs on the pins: every instruction takes exactly one clock plus an optional delay, and any instruction can also set pins through side-set.
-- **Programs:** UART transmit is 4 instructions, UART receive 9, SPI 2, and I2C with repeated start and clock stretching 22.
+- **Programs:** UART transmit is 4 instructions, UART receive 9, SPI 3, and I2C with repeated start and clock stretching 22.
 - **New protocols:** a protocol the chip was never designed for is a new program, not new silicon.
 - **Hardware help:** a CRC unit in the shift path and a USB-style line coder (NRZI + bit stuffing) take the bit-level work off the program, so faster serial protocols fit in a few instructions.
 

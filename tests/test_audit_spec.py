@@ -31,12 +31,16 @@ def test_audit_undriven_pins_read_one():
 
 
 def test_audit_open_drain_idiom():
-    """'Open-drain buses keep the output latch at 0 and switch the direction bit.'"""
-    lm, sm = make("set pindirs, 1\nmov x, pins\nset pindirs, 0\nmov y, pins\nirq wait 0",
+    """'Open-drain buses keep the output latch at 0 and switch the direction bit.' The released line
+    reads the pull-up once the pad's own drive has left the input synchronizer: 'for two clocks after
+    a program clears a direction bit, the pin still reads the level the chip was driving'."""
+    lm, sm = make("set pindirs, 1\nmov x, pins\nset pindirs, 0\nmov y, pins\nnop\nin pins, 1\nirq wait 0",
                   set_base=20, in_base=20)
     lm.set_pins(1 << 20, 0, dirs=0)
-    lm.run(5)
-    assert sm.x & 1 == 0 and sm.y & 1 == 1
+    lm.run(8)
+    assert sm.x & 1 == 0          # driving: reads the latch (0)
+    assert sm.y & 1 == 0          # released one clock ago: the synchronizer still holds the own drive
+    assert sm.isr == 1 << 31      # three clocks after release: the pull-up (shifted in from the left)
 
 
 def test_audit_wait_irq_clears_only_when_waiting_for_one():

@@ -129,13 +129,10 @@ class Loom:
         self.seen = self._seen(e)
 
     def _ext(self):
-        """Levels the outside world drives on the pads: any device pulling low wins, else the pull-up."""
-        e = (1 << isa.NUM_PINS) - 1
-        for d in self.devices:
-            for p, v in d.drive().items():
-                if v == 0:
-                    e &= ~(1 << p)
-        return e
+        """Levels on the input pads, as the synchronizer samples them. A uio pad carries whatever is
+        on the wire, including the chip's own drive while its direction bit is set, so this is the
+        resolved level (devices pulling low win, else the pull-up, else the chip's drive)."""
+        return self.level
 
     def _seen(self, ext_sync):
         """Pins as the state machines see them: a pin the chip drives reads its output latch now;

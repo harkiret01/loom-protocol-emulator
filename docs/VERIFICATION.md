@@ -126,3 +126,9 @@ bit (12 MHz SCK) instead of 4.
 
 Not covered: several input pins changing in the same clock (see the ISA note on bit-by-bit
 synchronization); the model and the RTL simulation move all bits together.
+
+A `uio` pad carries the chip's own drive as well as the devices', so the RTL comparison feeds the
+core the resolved pad level and the model's synchronizer samples the same thing: for two clocks
+after a program releases a pin it still reads the level it was driving. The cocotb chip tests
+(`test/`) set `uio_in` to the devices' levels only; none of them reads a uio pin within two clocks of
+releasing it.

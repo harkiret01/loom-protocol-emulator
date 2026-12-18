@@ -8,7 +8,7 @@ sources: [P3, P4]
 metric: longest run of cascaded sg13cmos5l_buf_* cells and their summed cell delay on the slow-corner worst paths printed from nom_slow_1p08V_125C checks.rpt / max.rpt; timing__setup__ws__corner:nom_slow_1p08V_125C
 baseline: run 48198015937 (62a9664) - path _42887_ -> _42895_ (slack -6.481599, arrival 23.562822 ns) has 22 cascaded buffers from _42887_/Q, 8.683 ns cell delay in that chain, 35 buffers and 13.564 ns of buffer delay on the whole path; the worst path uio_in[2] -> _42911_ has a longest run of 8 buffers
 predicted: no worst slow-corner path has more than 10 cascaded buffers (fanout limit 8: up to 4 tree levels for up to 4096 sinks, plus up to 6 long-wire repeaters for a 400 um wire limit across the 2434.8 um die half-perimeter)
-falsified_if: more than 10 cascaded buffers on the worst slow-corner path, or more than 4 ns of buffer delay on it
+falsified_if: on the worst slow-corner path, the longest run of cascaded buffers has more than 10 buffers or more than 4 ns of summed buffer cell delay (the run, not the whole path; baseline longest run 22 buffers / 8.683 ns, whole path 35 / 13.564 ns)
 ---
 ## Context
 Run 48198015937, max.rpt section for nom_slow_1p08V_125C (the reg-to-reg path is printed in
@@ -67,6 +67,12 @@ cascaded buffers: 4 tree levels plus up to 2 long-wire repeaters"; falsified abo
 basis for "up to 2 repeaters": the baseline chain alone had 7 `wire*` repeaters, and the die
 half-perimeter at a 400 um limit allows up to 6. The count threshold in `falsified_if` moved from
 8 to 10 with it; the 4 ns delay condition is unchanged.
+
+Clarified 2026-12-17 (research-reviewer on bb8c7f6), before any GDS run of the change: "more than
+4 ns of buffer delay on it" could be read as the whole path (baseline 35 buffers, 13.564 ns) or the
+longest cascaded run (baseline 22 buffers, 8.683 ns). It means the longest cascaded run, the same
+quantity as the metric and as the delay check above (10 buffers x 0.395 ns); `falsified_if` now
+says so. The thresholds (10 buffers, 4 ns) are unchanged.
 
 ## Decision
 `src/config.json`: `DESIGN_REPAIR_REMOVE_BUFFERS` 1, so design repair removes the synthesis

@@ -1,6 +1,6 @@
 ## How it works
 
-Loom is a programmable protocol engine. Two small state machines run timing-exact programs on the chip's pins: each instruction takes exactly one clock (plus an optional delay), and pins can be changed by every instruction through side-set. A protocol is a program, not hardware: UART transmit is 4 instructions, UART receive 9, SPI mode 0 is 2, and I2C with repeated start and clock stretching is 22.
+Loom is a programmable protocol engine. Two small state machines run timing-exact programs on the chip's pins: each instruction takes exactly one clock (plus an optional delay), and pins can be changed by every instruction through side-set. A protocol is a program, not hardware: UART transmit is 4 instructions, UART receive 9, SPI mode 0 is 3, and I2C with repeated start and clock stretching is 22.
 
 Each state machine has:
 - two 32-bit scratch registers (X, Y);

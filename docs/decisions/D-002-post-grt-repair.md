@@ -63,6 +63,29 @@ Status (2026-12-17): stays `accepted` permanently; "points to verified" above do
 (predictions made first) and cannot become `verified`. Only the direction in the 0e86583 message
 was stated before the measurement.
 
+Correction 2026-12-17 (decision-auditor on bb8c7f6, re-checked in /tmp/run_48169668663.log,
+/tmp/run_48134468843.log and /tmp/run_48198015937.log): the direction was met, but not by the
+predicted mechanism. The title and `predicted` name post-GRT repair with routed wire loads; in run
+48169668663 that repair changed nothing:
+- RepairDesignPostGRT (`repair_design -verbose -max_wire_length 0.0 -slew_margin 10.0 -cap_margin 10.0`):
+  every row of its table, `final` included, reads Resized 0, Buffers 0, Nets repaired 0.
+- ResizerTimingPostGRT (`repair_timing -verbose -setup`): RSZ-0098 "No setup violations found";
+  its hold pass logged RSZ-0033 "No hold violations found."
+- The only one of the three settings that changed the netlist was the 400 um limit in
+  RepairDesignPostGPL (`repair_design -verbose -max_wire_length 400.0 -slew_margin 20.0 ...`):
+  RSZ-0037 "Found 763 long wires", RSZ-0038 "Inserted 3172 buffers in 2219 nets". In baseline run
+  48134468843 the same step ran with `-max_wire_length 0.0` and logged RSZ-0035 "Found 1665 fanout
+  violations", RSZ-0038 "Inserted 1666 buffers in 1665 nets".
+So the slow-corner WS gain (-6.527994329868808 -> -3.8721862368090236 ns) is attributable to the
+post-placement wire-length repair (and to what later steps did with the netlist it produced), not
+to the post-GRT steps. The same holds in run 48198015937 (62a9664): RepairDesignPostGRT `final` row
+Resized 0, Buffers 0, Nets repaired 2 (RSZ-0034 "Found 2 slew violations"); ResizerTimingPostGRT
+RSZ-0094 "Found 1 endpoints with setup violations", RSZ-0051 "Resized 1 instances", 0 inserted.
+Commands: `grep -nE "Running 'OpenROAD\.(RepairDesignPostGPL|RepairDesignPostGRT|ResizerTimingPostGRT)'"`
+to find each step, then `grep -E ' final \||RSZ-00'` within each step's lines. Status stays
+`accepted` (back-filled). The title is left as written (`docs/decisions/README.md` gives no rule for
+changing a title); this correction states what it gets wrong.
+
 ## Audit
 Measured; awaiting decision-auditor.
 2026-12-17 decision-auditor REJECT on 60f143c: falsified_if and numeric thresholds were written after the measurements existed (back-filled); the record must say so.

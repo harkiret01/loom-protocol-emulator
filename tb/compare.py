@@ -71,14 +71,9 @@ class Harness:
         lm.settle(ext=0xFFFFFF)   # the setup clocks drive no pins from outside
         self.model_states = []
         for j in range(cycles):
-            ext = 0xFFFFFF
-            drive = {}
-            for d in lm.devices:
-                for p, v in d.drive().items():
-                    drive[p] = min(v, drive.get(p, 1))
-            for p, v in drive.items():
-                if v == 0:
-                    ext &= ~(1 << p)
+            # the pad levels: what the devices drive (pull-up otherwise) and, on uio pins the chip
+            # drives, its own output -- a real uio_in sees both
+            ext = lm.level & 0xFFFFFF
             op = host(j, lm) if host else None          # decided on the state before this step
             lm.step()
             line = [ext, 0, 0, 0, 0]

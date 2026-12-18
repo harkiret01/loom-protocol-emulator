@@ -110,3 +110,17 @@ def test_level_register_shows_outside_levels_two_clocks_late_rtl():
     assert seen.index(0) - pad.index(0) == 3, (pad, seen)
     assert all((r >> 16) & 1 for r in h.reads)
     h.compare()
+
+
+def test_released_uio_pin_reads_own_drive_for_two_clocks_rtl():
+    """A uio pad carries the chip's own drive: after `set pindirs, 0` the synchronizer still holds the
+    level the chip was driving (0) for two clocks, then the pull-up (1)."""
+    p = assemble("set pindirs, 1 [3]\nset pindirs, 0\nnop\nmov x, pins\nmov y, pins\nirq wait 0")
+    h = Harness()
+    h.load(p)
+    h.configure(0, p, set_base=16, set_count=1, in_base=16)
+    h.set_pins(0, 1 << 16, dirs=0)                          # latch 0: driving means pulling low
+    h.run(16)
+    sm = h.lm.sms[0]
+    assert sm.x & 1 == 0 and sm.y & 1 == 1, (hex(sm.x), hex(sm.y))
+    h.compare()

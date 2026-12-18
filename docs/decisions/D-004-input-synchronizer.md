@@ -74,6 +74,33 @@ The same commit as the RTL, c8dcf79, also changed the model so that a pin the ch
 instead of the resolved `level`), as docs/ISA.md and the RTL already said. This fixed a model/RTL
 mismatch that predates D-004 (a device pulling such a pin low made them disagree); source:
 `git show c8dcf79 -- loom/model.py` and the c8dcf79 message.
+Correction 2026-12-17 (decision-auditor on bb8c7f6): "the same commit as the RTL, c8dcf79" above
+is wrong. The synchronizer RTL (`ext_s1`/`ext_s2` in `src/loom_core.v`) and the model's `ext_hist`
+are in 60f143c (`git show --stat 60f143c`: `src/loom_core.v`, `loom/model.py`, `src/config.json`
+among others). c8dcf79 touched no file under `src/`; in `loom/model.py` it changed only the
+`_seen` line (`level` -> `pin_out`) and its docstring (`git show --stat c8dcf79`,
+`git show c8dcf79 -- loom/model.py`).
+
+Later model changes under this decision (added 2026-12-17):
+- bb8c7f6 added `Loom.level_reg()` in `loom/model.py`, the model of register `0x43` (the pins as
+  the SMs saw them in the clock just simulated); `tb/compare.py` gained a `("level",)` host op
+  that reads `0x43` on the RTL and compares it with `level_reg()`
+  (`git show bb8c7f6 -- loom/model.py tb/compare.py`). Test:
+  `tb/test_input_sync.py::test_level_register_shows_outside_levels_two_clocks_late_rtl`.
+- Working tree on top of bb8c7f6 (not yet committed; its commit carries `Decision: D-004`):
+  loom-reviewer on bb8c7f6 found (major) that model and silicon disagreed for a `uio` pin read
+  within 2 clocks of its release, because a `uio` pad carries the chip's own drive and the real
+  synchronizer samples that pad. Changes (`git diff` of the working tree):
+  `Loom._ext` returns `self.level` (the resolved pad level: a device pulling low wins, else the
+  pull-up, else the chip's drive) instead of only the outside devices' drive; `tb/compare.py`
+  feeds the core `lm.level` as the pad level; `docs/ISA.md` "Input synchronization" adds "A `uio`
+  pad carries the chip's own drive too, so for two clocks after a program clears a direction bit,
+  the pin still reads the level the chip was driving."; `src/loom_core.v` changes only the comment
+  on `pin_ext`. Tests: `tests/test_audit_spec.py::test_audit_open_drain_idiom` updated to this
+  rule (one clock after release the pin reads 0, three clocks after it reads 1); new
+  `tb/test_input_sync.py::test_released_uio_pin_reads_own_drive_for_two_clocks_rtl`. Both passed
+  on the working tree (`python3 -m pytest -p no:cacheprovider -q <the two tests>`: "2 passed",
+  2026-12-17).
 
 ## Decision
 ISA change (`docs/ISA.md`, "Input synchronization"; register `0x43` note): every input pad passes
