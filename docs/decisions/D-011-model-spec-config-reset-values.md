@@ -1,9 +1,9 @@
 ---
 id: D-011
 title: Model and spec state the configuration reset values the RTL has
-status: proposed
+status: accepted
 date: 2026-12-18
-commits: []
+commits: [4e3c212]
 sources: []
 metric: tb/test_audit_fetch.py::test_audit_config_reset_values_rtl[power_on] and [mid_run_reset] (pass/fail), and the pass count of `python3 -m pytest -q tests tb`
 baseline: both cases fail on 9819f91 (cc651ec plus the audit tests, a33353e cherry-picked) - [power_on] "cycle 0: pin_out: model 0x10000 rtl 0x0", [mid_run_reset] "cycle 6: pin_out: model 0x10000 rtl 0x0" (exported copy of HEAD, `python3 -m pytest -p no:cacheprovider -q tb/test_audit_fetch.py -k config_reset`, "2 failed", 2026-12-18)
@@ -61,3 +61,5 @@ change to `src/`.
 
 ## Audit
 2026-12-18 decision-auditor REJECT on 4e3c212: minor on this record: `predicted` did not say it was back-filled (the change and the 516-pass run came first), so it could be read as verifiable (front matter now says so). Major on D-009 (`exit 0` half unrecorded; D-012 written); minor on D-004 (`commits` lacks c8ee076).
+2026-12-18 decision-auditor REJECT on a40ea5e (format only: gate not run on the caller's instruction; no blocker or major in the log) with minors (a) D-012 Context said the build's only error was "Process completed with exit code 1." while the log also has LibreLane ERROR lines 40209-40217 (dated correction in D-012 Context), (b) D-009 Outcome said D-011 "supersedes" its model half with no `supersedes:` field in any record (dated correction in D-009 Outcome: D-011 replaces the model half's behaviour).
+2026-12-18 decision-auditor APPROVE on a40ea5e after running the gate itself (all checks pass, rtl_compare 664/664, chip 17/17, coverage 84/84); minors (a), (b) non-blocking, corrected in this follow-up.

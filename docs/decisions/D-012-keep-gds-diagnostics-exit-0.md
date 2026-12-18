@@ -1,9 +1,9 @@
 ---
 id: D-012
 title: Keep the GDS diagnostics step from failing the job
-status: proposed
+status: accepted
 date: 2026-12-18
-commits: []
+commits: [a40ea5e]
 sources: []
 metric: in the next GDS run after this record, the status of the step "Print timing and congestion summary" and the gds job conclusion, read with `gh run view <id> -R harkiret01/loom-protocol-emulator`
 baseline: run 50216780292 (commit a2c7945) - job "X gds", steps "X Build GDS" then "✓ Print timing and congestion summary"; run conclusion failure (`gh run view 50216780292 -R harkiret01/loom-protocol-emulator`, 2026-12-18)
@@ -32,6 +32,16 @@ mask the build's failure. In that run the build's only error is
 (`grep -n "Process completed with exit code" /tmp/run_50216780292.log`, log saved with
 `gh run view 50216780292 -R harkiret01/loom-protocol-emulator --log`, line 40218).
 
+Correction 2026-12-18 (decision-auditor on a40ea5e): "the build's only error is
+'##[error]Process completed with exit code 1.'" above is wrong. The Build GDS step also logs
+LibreLane's errors before it: line 40209 "ERROR    The following error was encountered while
+running the flow: One or more deferred errors were encountered: Setup violations found in the
+following corners: * nom_slow_1p08V_125C" (lines 40209-40215), line 40216 "ERROR    LibreLane will
+now quit.", and line 40217 "ERROR    - harden failed"; line 40218 is the step's exit-code line
+(`grep -n "ERROR\|##\[error\]" /tmp/run_50216780292.log`). As in the D-004..D-008 Outcomes, the
+error is LibreLane's deferred setup violation in nom_slow_1p08V_125C; the exit code 1 follows from
+it.
+
 Limit of that evidence: in run 50216780292 the step found `metrics.csv` and the final grep matched
 (the step prints `timing__setup__ws__corner:nom_slow_1p08V_125C,-3.4311310319667636` and the
 route lines, `/tmp/run_50216780292.log` lines 41195-41219), so the grep's own status was 0 and the
@@ -55,3 +65,5 @@ step, and with it the job, even when Build GDS succeeded.
 ## Outcome
 
 ## Audit
+2026-12-18 decision-auditor REJECT on a40ea5e (format only: gate not run on the caller's instruction; no blocker or major in the log) with minors (a) D-012 Context said the build's only error was "Process completed with exit code 1." while the log also has LibreLane ERROR lines 40209-40217 (dated correction in D-012 Context), (b) D-009 Outcome said D-011 "supersedes" its model half with no `supersedes:` field in any record (dated correction in D-009 Outcome: D-011 replaces the model half's behaviour).
+2026-12-18 decision-auditor APPROVE on a40ea5e after running the gate itself (all checks pass, rtl_compare 664/664, chip 17/17, coverage 84/84); minors (a), (b) non-blocking, corrected in this follow-up.

@@ -67,6 +67,12 @@ this record's other half, `exit 0   # diagnostics only: never fail the job` in
 `.github/workflows/gds.yaml`, is kept. This record stays `refuted`; its status field is not
 `superseded` because only one half is replaced.
 
+Correction 2026-12-18 (decision-auditor on a40ea5e): "D-011 supersedes this record's
+`loom/model.py` half" above should read "D-011 replaces the model half's behaviour". No record
+carries a `supersedes:` field for D-009, and this record's status is not `superseded`.
+
 ## Audit
 2026-12-17 decision-auditor APPROVE on c8dcf79 (decision log D-001..D-009): minors on this record: a truncated sentence; the meaning of `accepted` for back-filled records (D-001, D-002, D-009). Other minors on D-003, D-004, D-005, D-008.
 2026-12-18 decision-auditor REJECT on 4e3c212: major on this record: refuted for its hw_reset half, but its other change, `exit 0` in the gds.yaml diagnostics step, is still in the design with no record explaining it (D-012 written; dated note in Outcome). Minors on D-011 (`predicted` not marked back-filled) and D-004 (`commits` lacks c8ee076).
+2026-12-18 decision-auditor REJECT on a40ea5e (format only: gate not run on the caller's instruction; no blocker or major in the log) with minors (a) D-012 Context said the build's only error was "Process completed with exit code 1." while the log also has LibreLane ERROR lines 40209-40217 (dated correction in D-012 Context), (b) D-009 Outcome said D-011 "supersedes" its model half with no `supersedes:` field in any record (dated correction in D-009 Outcome: D-011 replaces the model half's behaviour).
+2026-12-18 decision-auditor APPROVE on a40ea5e after running the gate itself (all checks pass, rtl_compare 664/664, chip 17/17, coverage 84/84); minors (a), (b) non-blocking, corrected in this follow-up.
