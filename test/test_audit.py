@@ -161,3 +161,166 @@ async def test_audit_spi_write_burst_two_words_then_third_refused(dut):
     await host.write(regs.sm_reg(1, regs.TXF), 1, 2, 3)
     st = (await host.read(regs.sm_reg(1, regs.STATUS)))[0]
     assert st & 7 == 2, hex(st)
+
+
+# ------------------------------------------------------------------ input synchronizer at the pins
+# docs/ISA.md "Input synchronization": an outside level is seen two clocks after the edge that first
+# samples it; a uio pad carries the chip's own drive. Checked through the chip's pins only.
+
+from cocotb.triggers import FallingEdge, RisingEdge      # noqa: E402
+
+from loom.asm import assemble as _assemble               # noqa: E402
+
+
+async def _load(host, src, **cfg):
+    p = _assemble(src)
+    for a, v in regs.load_ops(p, 0):
+        await host.write(a, v)
+    for a, v in regs.configure_ops(0, regs.config_for(p, 0, **cfg), 0):
+        await host.write(a, v)
+    return p
+
+
+async def _edges_until(dut, pred, limit=40):
+    """Rising clock edges until pred() holds just after an edge."""
+    for k in range(1, limit + 1):
+        await RisingEdge(dut.clk)
+        await Timer(1, "ns")
+        if pred():
+            return k
+    return None
+
+
+async def _latency(dut, src, pad, **cfg):
+    """Program waits on an outside level, then raises uo_out[0]. The pad changes just after a falling
+    clock edge; returns the rising edges until uo_out[0] is high."""
+    host = await start(dut, 0)
+    if pad == "ui3":
+        host._set(3, 1)
+    else:
+        dut.uio_in.value = 0xFF
+    await _load(host, src, set_base=8, set_count=1, **cfg)
+    await host.write(regs.GO, 1)
+    await ClockCycles(dut.clk, 20)
+    assert int(dut.uo_out.value) & 1 == 0
+    await FallingEdge(dut.clk)
+    if pad == "ui3":
+        host._set(3, 0)
+    else:
+        dut.uio_in.value = 0xFF & ~(1 << 2)
+    return await _edges_until(dut, lambda: int(dut.uo_out.value) & 1)
+
+
+@cocotb.test()
+async def test_audit_sync_latency_ui_in_wait_gpio(dut):
+    """ui_in[3] falls: s1 at edge 1, s2 at edge 2, `wait` completes at 3, `set pins` lands at 4."""
+    k = await _latency(dut, "wait 0 gpio 3\nset pins, 1\nirq wait 0", "ui3")
+    assert k == 4, k
+
+
+@cocotb.test()
+async def test_audit_sync_latency_uio_wait_pin(dut):
+    """uio_in[2] (pin 18) falls; same latency through the uio pad."""
+    k = await _latency(dut, "wait 0 pin 0\nset pins, 1\nirq wait 0", "uio2", in_base=18)
+    assert k == 4, k
+
+
+@cocotb.test()
+async def test_audit_sync_latency_uio_jmp_pin(dut):
+    """uio_in[2] (pin 18) falls while `jmp pin` loops on it."""
+    k = await _latency(dut, "top:\njmp pin top\nset pins, 1\nirq wait 0", "uio2", jmp_pin=18)
+    assert k == 4, k
+
+
+@cocotb.test()
+async def test_audit_uio_pad_carries_own_drive(dut):
+    """Open-drain release through the real pads: a pad model drives uio_in from uio_out where uio_oe
+    is set (pull-up elsewhere). After `set pindirs, 0` the program reads 0, 0 (own drive in the
+    synchronizer), then 1; the host reads the samples from the RX FIFO."""
+    host = await start(dut, 0)
+    stop = []
+
+    async def pad():
+        while not stop:
+            await FallingEdge(dut.clk)
+            oe, out = int(dut.uio_oe.value), int(dut.uio_out.value)
+            dut.uio_in.value = (out & oe) | (0xFF & ~oe)
+    cocotb.start_soon(pad())
+    await _load(host, """
+        set pindirs, 1 [7]
+        set pindirs, 0
+        in pins, 1
+        in pins, 1
+        in pins, 1
+        push
+        irq wait 0
+    """, set_base=16, set_count=1, in_base=16, in_shift_right=False)
+    await host.write(regs.PIN_OUT, 0)
+    await host.write(regs.GO, 1)
+    await ClockCycles(dut.clk, 40)
+    got = (await host.read(regs.sm_reg(0, regs.RXF)))[0]
+    stop.append(1)
+    assert got == 0b001, bin(got)
+
+
+@cocotb.test()
+async def test_audit_reset_pulse_mid_run_then_host_works(dut):
+    """rst_n low for one clock while a program toggles uio pins: pins released, outputs at 0, and the
+    host port works on the next transaction (LEVEL shows the outside levels again)."""
+    host = await start(dut, 3)
+    await _load(host, """
+    .wrap_target
+        set pins, 0b11
+        set pins, 0b00
+    .wrap
+    """, set_base=16, set_count=2)
+    await host.write(regs.PIN_OE, 0b11 << 16)
+    await host.write(regs.GO, 1)
+    await ClockCycles(dut.clk, 13)
+    await FallingEdge(dut.clk)
+    dut.rst_n.value = 0
+    await RisingEdge(dut.clk)
+    await Timer(1, "ns")
+    dut.rst_n.value = 1
+    assert int(dut.uio_oe.value) == 0 and int(dut.uio_out.value) == 0
+    assert int(dut.uo_out.value) & 0x7F == 0
+    dut.uio_in.value = 0x5A
+    host._set(3, 1)
+    await ClockCycles(dut.clk, 8)
+    level = (await host.read(regs.LEVEL))[0]
+    assert (level >> 16) & 0xFF == 0x5A and (level >> 3) & 1 == 1, hex(level)
+    await ClockCycles(dut.clk, 20)
+    assert int(dut.uio_oe.value) == 0                      # the SM stays disabled after reset
+
+
+@cocotb.test()
+async def test_audit_run_start_own_drive_at_the_pins(dut):
+    """The host drives uio[0] low (PIN_OUT 0, PIN_OE bit 16) long before GO; the program releases it
+    in its first instruction and samples it three times. Through the real pads (uio_in follows
+    uio_out where uio_oe is set, pull-up elsewhere) the chip reads 0, 0, 1: the synchronizer holds
+    the own drive for two clocks (tb/test_audit_sync.py::test_audit_run_start_released_pin_reads_own_drive_rtl
+    expects the same from the model)."""
+    host = await start(dut, 0)
+    stop = []
+
+    async def pad():
+        while not stop:
+            await FallingEdge(dut.clk)
+            oe, out = int(dut.uio_oe.value), int(dut.uio_out.value)
+            dut.uio_in.value = (out & oe) | (0xFF & ~oe)
+    cocotb.start_soon(pad())
+    await _load(host, """
+        set pindirs, 0
+        in pins, 1
+        in pins, 1
+        in pins, 1
+        push
+        irq wait 0
+    """, set_base=16, set_count=1, in_base=16, in_shift_right=False)
+    await host.write(regs.PIN_OUT, 0)
+    await host.write(regs.PIN_OE, 1 << 16)
+    await host.write(regs.GO, 1)
+    await ClockCycles(dut.clk, 40)
+    got = (await host.read(regs.sm_reg(0, regs.RXF)))[0]
+    stop.append(1)
+    assert got == 0b001, bin(got)
