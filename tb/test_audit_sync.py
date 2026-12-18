@@ -7,7 +7,7 @@ an instruction issued in clock t (one Loom.step) sees
   * a pin the chip drives (uo_out, or uio with its direction bit set at the start of clock t): the
     output latch as it was at the start of clock t;
   * any other pin: the pad level two clocks earlier, i.e. the pad as fed into clock t-2
-    (the two setup clocks before a run feed all ones).
+    (the clocks before a run feed the pad levels the run starts from).
 The pad of a uio pin carries the chip's own drive while its direction bit is set.
 
 Same-cycle conflicts covered: direction bits toggled (by the program, by side-set, by the other SM
@@ -45,11 +45,8 @@ class SyncHarness(Harness):
 
     def run(self, cycles, host=None, enable=(0,)):
         lm = self.lm
-        self._bus(0x44, sum(1 << n for n in enable))
-        for n in enable:
-            lm.sms[n].enabled = True
-        self.setup_lines = len(self.lines)
-        lm.settle(ext=ALL)
+        self.start_lines(enable)                 # the clocks before the run carry the pad levels
+        self.start_pad = self.lines[-1][0]
         self.model_states = []
         self.pre = []            # (ext, pin_out, pin_oe) at the start of each clock
         self.read_at = []        # clock of each 0x43 read
@@ -89,7 +86,7 @@ class SyncHarness(Harness):
     def oracle(self, t):
         """Pins as docs/ISA.md says an instruction issued in clock t sees them."""
         _, out, oe = self.pre[t]
-        ext = self.pre[t - 2][0] if t >= 2 else ALL
+        ext = self.pre[t - 2][0] if t >= 2 else self.start_pad
         v = 0
         for p in range(isa.NUM_PINS):
             driven = p in isa.OUTPUT_ONLY or (p not in isa.INPUT_ONLY and (oe >> p) & 1)
