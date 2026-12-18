@@ -43,6 +43,35 @@ area and wirelength cannot be separated in that run.
 Turning routability mode off: not done; congestion was the problem D-001 addressed.
 
 ## Outcome
+Run 50216780292 (commit a2c7945, 2026-12-18). Conclusion failure: the only error in the log is
+LibreLane's deferred "Setup violations found in the following corners: * nom_slow_1p08V_125C".
+Baseline run 48198015937 (62a9664).
+Shared run: D-004, D-005, D-006, D-007 and D-008 shipped in this run together with D-010 (a
+program change, no file under `src/`). Their effects on timing, area and wirelength cannot be
+separated; in particular D-005 rebuilt the buffer trees in the same run, so the wirelength change
+below is not D-006's alone.
+
+Commands: `gh run view 50216780292 -R harkiret01/loom-protocol-emulator --log > /tmp/run_50216780292.log`;
+`python3 scripts/gds_summary.py /tmp/run_50216780292.log --paths 20` (working tree on b3eac7d; the
+wirelength and DRC figures are the final metrics.csv lines the diagnostics step prints);
+`grep -E 'global_placement |GPL-01(0[0-9]|10)' /tmp/run_50216780292.log`.
+
+Measured:
+- Global Placement ran `global_placement -density 0.35 -timing_driven -routability_driven -pad_right 0`.
+  "[INFO GPL-0100] Timing-driven iteration 1/2, virtual: false." and "... 2/2, virtual: false.";
+  GPL-0106 "Timing-driven: worst slack -3.3199998e-09" in both; iteration 1: GPL-0107
+  "repair_design delta area: -10846.483 um^2", GPL-0108 "gpl delta gcells: -997 (-4.09%)", GPL-0110
+  "new target density: 0.3410224"; iteration 2: GPL-0107 "-4267.322 um^2 (-0.96%)", GPL-0108
+  "8 (+0.03%)", GPL-0110 "0.36511347".
+- route__wirelength 1908196 (baseline 2391761; 1908196 / 2391761 - 1 = -20.2%). Predicted at most
+  2630937; falsified above 2750525. global_route__wirelength 2397909.
+- route__drc_errors 0 after the final iteration; route__drc_errors__iter:0..5 = 4, 0, 273, 5, 0, 0
+  (baseline 95, 16, 7, 0, 0).
+- design__instance__utilization 0.293733 (baseline 0.310554).
+
+Prediction met: timing-driven mode ran, and wirelength is within +10% of the baseline (it fell by
+20.2%). `falsified_if` not met (timing-driven messages present, wirelength below 2750525, 0 DRC
+errors after the final iteration). Status stays accepted until decision-auditor re-measures it.
 
 ## Audit
 2026-12-17 research-reviewer REJECT on 60f143c (c8dcf79 message: P6 does not describe timing-driven placement, so D-006 cites no paper).

@@ -1,7 +1,7 @@
 ---
 id: D-008
 title: Keep the registered fetch until the next run
-status: accepted
+status: refuted
 date: 2026-12-17
 commits: [c8dcf79]
 sources: []
@@ -50,6 +50,55 @@ Reverting D-003 in the same commit as D-004..D-007: rejected because it adds a f
 run and the regression's cause is not established.
 
 ## Outcome
+Run 50216780292 (commit a2c7945, 2026-12-18). Conclusion failure: the only error in the log is
+LibreLane's deferred "Setup violations found in the following corners: * nom_slow_1p08V_125C".
+Baseline run 48198015937 (62a9664).
+Shared run: D-004, D-005, D-006, D-007 and D-008 shipped in this run together with D-010 (a
+program change, no file under `src/`). Their effects on timing cannot be separated; this Outcome
+reports only the start and end points this record's metric names. Names are readable (D-007's
+`falsified_if` not met), so the run can be used for this decision.
+
+Commands: `gh run view 50216780292 -R harkiret01/loom-protocol-emulator --log > /tmp/run_50216780292.log`;
+`python3 scripts/gds_summary.py /tmp/run_50216780292.log --paths 20` (working tree on b3eac7d;
+prints the diagnostics step's start/end list); `git show HEAD:src/loom_core.v`,
+`git show HEAD:src/loom_sm.v` for the name mapping (`git diff --stat a2c7945 HEAD -- src/` is empty,
+so HEAD's src is the run's).
+
+Name mapping (src at a2c7945): `src/loom_core.v` holds `reg [15:0] instr_r [0:N_SM-1]` and connects
+`.instr(instr_r[s])` to `loom_sm u` in `g_sm[s]`; `src/loom_sm.v` declares `input wire [15:0] instr`
+and splits it with wires `op = instr[15:13]`, `fld = instr[12:8]`, `arg = instr[7:0]` (no register
+in loom_sm is named instr, fld or arg). So `core.g_sm[s].u.instr[k]`, `.fld[k]` and `.arg[k]` are
+bits k, 8+k and k of `instr_r[s]`. `in_base = pinctrl[24:20]` in loom_sm, with `pinctrl` the
+host-written configuration register `reg [29:0] pinctrl [0:N_SM-1]` in loom_core; so
+`core.g_sm[0].u.in_base[3]` is `pinctrl[0][23]`. Each flop is named after its Q net
+(`core.g_sm[1].u.arg[1]_sg13cmos5l_dfrbpq_1_Q` drives `core.g_sm[1].u.arg[1] (net)` in checks.rpt).
+The D input of `instr_r[s]` is `wdata[15:0]` (host write), `fresh = imem[... fetch_pc[s]]` (the imem
+fetch mux) or `instr_r[s]` (src/loom_core.v, the `instr_r[s] <=` statement).
+
+Top-20 slow-corner violating paths (start/end list of the nom_slow max.rpt), slack in ns:
+1 arg[1] -> instr[15] -3.431131 (sm1); 2 arg[1] -> arg[4] -3.362191 (sm1); 3 arg[1] -> instr[13]
+-3.290257 (sm1); 4 arg[1] -> arg[0] -3.163608 (sm1); 5 in_base[3] -> arg[4] -3.112696 (sm0);
+6 in_base[3] -> fld[0] -3.044182 (sm0); 7 in_base[3] -> instr[15] -2.947587 (sm0); 8 in_base[3] ->
+instr[13] -2.945022 (sm0); 9 in_base[3] -> arg[6] -2.924535 (sm0); 10 in_base[3] -> arg[0] -2.853629
+(sm0); 11 arg[1] -> fld[1] -2.833154 (sm1); 12 arg[1] -> arg[6] -2.824642 (sm1); 13 arg[1] -> fld[0]
+-2.781245 (sm1); 14 in_base[3] -> arg[7] -2.773844 (sm0); 15 in_base[3] -> fld[1] -2.715254 (sm0);
+16 in_base[3] -> arg[5] -2.653803 (sm0); 17 in_base[3] -> fld[4] -2.259172 (sm0); 18 arg[1] ->
+arg[5] -2.064946 (sm1); 19 in_base[3] -> fld[3] -1.778705 (sm0); 20 in_base[3] -> fld[2] -1.775062
+(sm0). Names abbreviated: `core.g_sm[s].u.<name>_sg13cmos5l_dfrbpq_1_Q`, s = 1 for sm1, 0 for sm0.
+
+- Start at instr_r: paths 1-4, 11-13 and 18 (8 paths) start at `instr_r[1]` bit 1. The other 12
+  start at `pinctrl[0][23]`.
+- End at instr_r: all 20 end at a bit of `instr_r[0]` or `instr_r[1]`.
+- Through the fetch mux: not checked. Only path 1 is printed in full, and its cell names do not
+  identify the imem mux cells; paths 2-20 lie beyond the first 40000 bytes of max.rpt (not checked,
+  per the rule in Decision).
+
+Prediction (no top-20 path passes through instr_r or the imem fetch mux): missed; all 20 end at
+instr_r and 8 start there. `falsified_if` met: 8 of the top 20 start at instr_r, which meets its wording
+directly; the 20 that end at instr_r also count under "How such a path is judged" in Decision.
+
+Status refuted (2026-12-18). As the Decision states, D-003 is reverted in the following commit; that
+revert is in preparation and not yet committed. D-003 becomes `reverted` once that commit exists.
 
 ## Audit
 2026-12-17 decision-auditor APPROVE on c8dcf79 (decision log D-001..D-009): minor on this record: anonymous instance names. Other minors on D-001, D-002, D-003, D-004, D-005, D-009.

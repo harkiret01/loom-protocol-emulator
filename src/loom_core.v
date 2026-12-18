@@ -55,13 +55,6 @@ module loom_core #(parameter N_SM = 2) (
     reg [23:0] mval    [0:N_SM-1];
 
     wire [4:0]  pc     [0:N_SM-1];
-    // Instruction fetch is registered: instr_r[s] always holds imem[pc[s]]. It is loaded from the
-    // address the PC moves to (or with a host write to that address), so the 32:1 imem read is
-    // not on the path from the PC through decode into the shifter. Behaviour is unchanged.
-    reg  [15:0] instr_r [0:N_SM-1];
-    wire        fetch  [0:N_SM-1];
-    wire [4:0]  fetch_pc [0:N_SM-1];
-    wire        imem_we = we && addr < 8'h20;
     wire [23:0] om [0:N_SM-1], ov [0:N_SM-1], em [0:N_SM-1], ev [0:N_SM-1];
     wire [7:0]  iset [0:N_SM-1], iclr [0:N_SM-1];
     wire [31:0] rx_rdata [0:N_SM-1];
@@ -80,27 +73,13 @@ module loom_core #(parameter N_SM = 2) (
             .clk(clk), .rst_n(rst_n), .enable(en[s]), .restart(rst_req[s]),
             .clkdiv(clkdiv[s]), .pinctrl(pinctrl[s]), .execctrl(execctrl[s]), .shiftctrl(shiftctrl[s]),
             .crc_poly(crcpoly[s]), .match_mask(mmask[s]), .match_value(mval[s]),
-            .pc_o(pc[s]), .fetch(fetch[s]), .fetch_pc(fetch_pc[s]), .instr(instr_r[s]), .level(level), .irq(irq),
+            .pc_o(pc[s]), .instr(imem[pc[s]]), .level(level), .irq(irq),
             .out_mask(om[s]), .out_val(ov[s]), .oe_mask(em[s]), .oe_val(ev[s]),
             .irq_set(iset[s]), .irq_clr(iclr[s]),
             .host_push(we && sm_space && sel == s && reg_ == 4'd9), .host_wdata(wdata),
             .host_pop(re && sm_space && sel == s && reg_ == 4'd10), .host_rdata(rx_rdata[s]),
             .tx_level(txl[s]), .rx_level(rxl[s]),
             .x(x), .y(y), .isr(isr), .osr(osr), .crc(crc), .isr_cnt(isr_cnt), .osr_cnt(osr_cnt), .delay(delay));
-
-        // where the PC is next clock; reset holds it at 0
-        wire [4:0]  pc_d   = !rst_n ? 5'd0 : fetch[s] ? fetch_pc[s] : pc[s];
-        wire [15:0] fresh  = imem[!rst_n ? 5'd0 : fetch_pc[s]];
-        always @(posedge clk)
-            instr_r[s] <= (imem_we && rst_n && addr[4:0] == pc_d) ? wdata[15:0]
-                        : (fetch[s] || !rst_n) ? fresh : instr_r[s];
-`ifdef LOOM_SIM_CHECKS
-        always @(posedge clk)
-            if (rst_n && instr_r[s] !== imem[pc[s]]) begin
-                $display("LOOM_SIM_CHECKS: sm%0d instr_r %h != imem[%0d] %h at %0t", s, instr_r[s], pc[s], imem[pc[s]], $time);
-                $fatal;
-            end
-`endif
     end endgenerate
 
     // pin latches and IRQ flags: later state machines win, sets win over clears

@@ -108,7 +108,7 @@ def main():
         print(f"      cells {len(p['cells'])}, buffers {nbuf}, longest buffer run {n} ({d:.3f} ns)"
               + (f" {first} .. {last}" if n else ""))
     # the start/end list (top paths, names only)
-    i = next((i for i, ln in enumerate(text) if ln.startswith("==== slow-corner path end points")), None)
+    i = next((i for i, ln in enumerate(text) if re.match(r"=+ slow-corner path end points", ln)), None)
     if i is not None:
         print("== start/end list (diagnostics step)")
         for ln in text[i + 1:i + 61]:

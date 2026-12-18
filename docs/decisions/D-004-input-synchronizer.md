@@ -174,6 +174,43 @@ None recorded. The two flops sit directly on the pad levels with nothing between
 or wire between them subtracts from the resolution time).
 
 ## Outcome
+Run 50216780292 (commit a2c7945, 2026-12-18). Conclusion failure: the only error in the log is
+LibreLane's deferred "Setup violations found in the following corners: * nom_slow_1p08V_125C".
+Baseline run 48198015937 (62a9664).
+Shared run: D-004, D-005, D-006, D-007 and D-008 shipped in this run together with D-010 (a
+program change, no file under `src/`). The design inputs that changed since 62a9664 are
+`src/config.json`, `src/loom_core.v` and `.github/workflows/gds.yaml`
+(`git diff --stat 62a9664 a2c7945 -- src/ info.yaml .github/workflows/gds.yaml`). Their effects on
+timing, area and wirelength cannot be separated; this Outcome reports only what this record's own
+metric shows and claims no share of the slack change.
+
+Commands: `gh run view 50216780292 -R harkiret01/loom-protocol-emulator --log > /tmp/run_50216780292.log`;
+`python3 scripts/gds_summary.py /tmp/run_50216780292.log --paths 20` (working tree on b3eac7d,
+whose only change to the script is the regex that finds the start/end list);
+`grep -c -E 'Startpoint: (ui_in|uio_in|rst_n)' /tmp/run_50216780292.log`; the
+`57-openroad-stapostpnr/summary.rpt` table printed by the diagnostics step.
+
+Measured:
+- Startpoints: the grep finds 0 Startpoint lines naming ui_in, uio_in or rst_n (of 24 Startpoint
+  lines in the log). The 20 paths of the start/end list start at
+  `core.g_sm[1].u.arg[1]_sg13cmos5l_dfrbpq_1_Q` (8 paths) or
+  `core.g_sm[0].u.in_base[3]_sg13cmos5l_dfrbpq_1_Q` (12 paths), both flops.
+- summary.rpt, row nom_slow_1p08V_125C: Setup WS -3.4311, reg-to-reg Setup WS -3.4311, Setup TNS
+  -70.5093, Setup Vios 32, reg-to-reg Setup Vios 32 (the printed column headers are cut to
+  "Reg-to-…"; read as in D-003's Outcome). All 32 violating endpoints are reg-to-reg, so no violating
+  path starts at an input port. Baseline row (run 48198015937): 52 violations, 15 reg-to-reg.
+- timing__setup__ws__corner:nom_slow_1p08V_125C -3.4311310319667636 (baseline -6.554932782100185).
+- Synthesis lint: "Bits of signal are not used: 'ext_s2'[15:8]" (the uo_out pins, which the chip
+  drives). sg13cmos5l_dfrbpq_1 in the last Yosys stat block: 1805 (baseline 1779).
+- Not readable from the log: whether hold repair put delay cells between ext_s1 and ext_s2.
+  ResizerTimingPostCTS: "[INFO RSZ-0046] Found 1654 endpoints with hold violations.",
+  "[INFO RSZ-0032] Inserted 1788 hold buffers."; post-GRT: "[INFO RSZ-0033] No hold violations
+  found." The log does not say where the hold buffers sit.
+
+Prediction: met for every violating slow-corner path (none starts at ui_in or uio_in: 0 such
+Startpoint lines, 32 of 32 violations reg-to-reg). Non-violating input paths are not reported in the
+log and were not checked. `falsified_if` not met. Status stays accepted until decision-auditor
+re-measures it.
 
 ## Audit
 2026-12-17 research-reviewer REJECT on 60f143c.

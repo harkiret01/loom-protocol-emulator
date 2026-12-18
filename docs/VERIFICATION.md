@@ -87,7 +87,7 @@ The first independent review of the finished design rejected it. `loom-reviewer`
 4. **Restart in a cycle where an instruction issues** still applied that instruction's pin and IRQ writes. Now the instruction is discarded. This is specified in the ISA, implemented in the model (`Loom.restart`), and compared on the RTL with host CTRL writes during a run.
 5. **The comparison harness turned X into 0** in every cycle, so an X could compare equal. X or Z after setup is now a failure. The coverage bins now separate 8-bit CRC shifts from narrower ones, per tap and direction. Before, one "MSB-first CRC" bin had been hit by the model alone.
 
-A second review asked for proof that each regression test actually bites. `scripts/mutation_check.py` puts each of these bugs back into the RTL one at a time, together with the counter overflow found by formal, and requires the tests to catch it. All seventeen mutants are caught (four cover the registered instruction fetch, three the input synchronizer) (the RX stuffing counter was added after the third review; the three CRC pipeline mutants (MOV and IN read latency, and which polynomial pending bits use) came with the CRC pipeline). The RTL comparison also checks the committed CRC register (crc_q) every clock, and the random host traffic includes CRC_POLY writes. The script works on a temporary copy, so it never touches the repository.
+A second review asked for proof that each regression test actually bites. `scripts/mutation_check.py` puts each of these bugs back into the RTL one at a time, together with the counter overflow found by formal, and requires the tests to catch it. All thirteen mutants are caught (three cover the input synchronizer; the four that covered the registered instruction fetch went with it) (the RX stuffing counter was added after the third review; the three CRC pipeline mutants (MOV and IN read latency, and which polynomial pending bits use) came with the CRC pipeline). The RTL comparison also checks the committed CRC register (crc_q) every clock, and the random host traffic includes CRC_POLY writes. The script works on a temporary copy, so it never touches the repository.
 
 The auditor's tests are kept in the suite: `tb/test_audit_corners.py`, `tests/test_audit_spec.py`, and `test/test_audit.py` at chip level, which covers SCK at exactly clk/8, CS raised mid-byte and over-full FIFO bursts.
 
@@ -100,13 +100,14 @@ The project's review agents (`.claude/agents/`) enforce the process:
 
 Nobody may weaken a test, the comparison, the coverage bins or the area budget to get a pass.
 
-## Registered instruction fetch
+## Registered instruction fetch (removed)
 
-loom_core keeps each state machine's instruction in a register (`instr_r`) that always equals
-`imem[pc]`: it is loaded from the address the PC moves to, and host writes to that address are
-forwarded. Simulation builds with `-DLOOM_SIM_CHECKS` check the invariant every clock and stop on
-a mismatch. The random RTL tests include host writes to instruction memory while programs run,
-most of them to the word a state machine is on. The cocotb chip tests (RTL build) also define LOOM_SIM_CHECKS, and the RTL comparison can hold reset low in the middle of a run (the model's `hw_reset`), which checks that the fetch register reloads `imem[0]` and ignores a host write in a reset clock.
+From 62a9664 to the commit that took it out, loom_core held each state machine's instruction in a
+register that always equalled `imem[pc]`, checked every clock in simulation builds
+(`-DLOOM_SIM_CHECKS`). The GDS run of a2c7945 showed every one of the 20 worst slow-corner paths
+ending at that register (decision D-003 refuted, revert rule of D-008), so the fetch is
+combinational again. The tests it brought stay: host writes to instruction memory while programs
+run, and reset held low in the middle of a run. Its four mutants went with the code they mutated.
 
 ## Input synchronization
 

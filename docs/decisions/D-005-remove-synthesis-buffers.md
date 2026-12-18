@@ -86,6 +86,48 @@ area and wirelength cannot be separated in that run.
 - Register duplication in RTL (P5): not part of this change.
 
 ## Outcome
+Run 50216780292 (commit a2c7945, 2026-12-18). Conclusion failure: the only error in the log is
+LibreLane's deferred "Setup violations found in the following corners: * nom_slow_1p08V_125C".
+Baseline run 48198015937 (62a9664).
+Shared run: D-004, D-005, D-006, D-007 and D-008 shipped in this run together with D-010 (a
+program change, no file under `src/`). Their effects on timing, area and wirelength cannot be
+separated; this Outcome reports only what this record's own metric shows. The worst path is a
+different path from the baseline's (baseline worst path uio_in[2] -> _42911_; this run's worst path
+is flop to flop), so the comparison is worst path against worst path, as the metric defines.
+
+Commands: `gh run view 50216780292 -R harkiret01/loom-protocol-emulator --log > /tmp/run_50216780292.log`;
+`python3 scripts/gds_summary.py /tmp/run_50216780292.log --paths 20` (working tree on b3eac7d; it
+counts sg13cmos5l_buf_* cells between non-buffer cells on each printed path, clock buffers excluded,
+and sums the Delay column); the buffer delays were also added by hand from the path rows.
+
+Measured:
+- Repair Design (Post-Global Placement): "[INFO RSZ-0026] Removed 2483 buffers.", then
+  `repair_design -verbose -max_wire_length 400.0 ...` with RSZ-0034 "Found 114 slew violations.",
+  RSZ-0035 "Found 730 fanout violations.", RSZ-0036 "Found 1 capacitance violations.", RSZ-0037
+  "Found 442 long wires.", RSZ-0038 "Inserted 3987 buffers in 1092 nets." Earlier, inside
+  timing-driven global placement (iteration 1/2, D-006): RSZ-0035 "Found 1809 fanout violations.",
+  RSZ-0038 "Inserted 1809 buffers in 1809 nets."
+- Synthesis buffers before removal (last Yosys stat block): buf_1 2606, buf_2 603, buf_4 203,
+  buf_8 57, buf_16 3 (baseline 2565, 607, 211, 67, 2).
+- Worst slow-corner path (checks.rpt `report_checks -unconstrained`, and the first path of max.rpt,
+  the same path): `core.g_sm[1].u.arg[1]_sg13cmos5l_dfrbpq_1_Q` ->
+  `core.g_sm[1].u.instr[15]_sg13cmos5l_dfrbpq_1_Q`, data arrival 20.649414 ns, slack -3.431131.
+  48 cells, 16 buffers, all named `fanout*` or `wire*` (inserted by repair, none by synthesis);
+  summed buffer cell delay 7.043395 ns.
+- Longest cascaded run on it: 6 buffers, fanout6653, fanout6648, fanout6644, fanout6643,
+  fanout6641, fanout6640 (all sg13cmos5l_buf_1), 15.050296 -> 17.244005 ns, summed cell delay
+  2.184553 ns (0.364183 + 0.411815 + 0.393202 + 0.299783 + 0.307907 + 0.407663; gds_summary prints
+  "longest buffer run 6 (2.185 ns) fanout6653 .. fanout6640"). Next longest: 4 buffers
+  fanout9587 .. fanout9582 from the startpoint's Q, 1.978220 ns.
+- Baseline (from `baseline` above): on path _42887_ -> _42895_ (slack -6.481599) a longest run of
+  22 buffers / 8.683 ns, whole path 35 buffers / 13.564 ns; on the worst path uio_in[2] -> _42911_
+  a longest run of 8 buffers.
+
+Prediction (no worst slow-corner path with more than 10 cascaded buffers): met for the worst path
+(6 buffers, 2.184553 ns). Only that path is printed in full (max.rpt is cut at 40000 bytes;
+gds_summary reports "slow-corner paths printed: 1"), so no other path was checked. `falsified_if`
+(more than 10 buffers or more than 4 ns in the longest run of the worst path) not met. Status stays
+accepted until decision-auditor re-measures it.
 
 ## Audit
 2026-12-17 research-reviewer REJECT on 60f143c.
