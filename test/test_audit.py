@@ -324,3 +324,61 @@ async def test_audit_run_start_own_drive_at_the_pins(dut):
     got = (await host.read(regs.sm_reg(0, regs.RXF)))[0]
     stop.append(1)
     assert got == 0b001, bin(got)
+
+
+@cocotb.test()
+async def test_audit_imem_rewrite_while_running_at_the_pins(dut):
+    """Instruction fetch through the pins only (combinational imem read since cc651ec): SM1 runs a
+    two-word wrap loop at words 10-11 (start_pc 10, clkdiv 3) that holds uo_out[1] high. Over SPI
+    the host rewrites the words it is executing, then the wrap instruction into a jump, then a word
+    of the jump's target loop, and restarts the SM to start_pc after rewriting it; each change
+    shows at the pins or in the IRQ register while the SM keeps running."""
+    host = await start(dut, 0)
+    W = lambda s: _assemble(s).words[0]                  # noqa: E731
+    p = _assemble("""
+    .wrap_target
+        set pins, 1
+        set pins, 1
+    .wrap
+    """)
+    for a, v in regs.load_ops(p, 10):
+        await host.write(a, v)
+    await host.write(20, W("set y, 1"))
+    await host.write(21, W("jmp 20"))
+    c = regs.config_for(p, 10, clkdiv=3, set_base=9, set_count=1)
+    for a, v in regs.configure_ops(1, c, 10):
+        await host.write(a, v)
+    await host.write(regs.GO, 0b10)
+
+    async def pin_samples(n=24):
+        out = []
+        for _ in range(n):
+            await RisingEdge(dut.clk)
+            await Timer(1, "ns")
+            out.append((int(dut.uo_out.value) >> 1) & 1)
+        return out
+
+    await ClockCycles(dut.clk, 30)
+    assert set(await pin_samples()) == {1}
+    # the word being executed and the next one: the loop now drives 0
+    await host.write(10, W("set pins, 0"))
+    await host.write(11, W("set pins, 0"))
+    await ClockCycles(dut.clk, 10)
+    assert set(await pin_samples()) == {0}
+    # the wrap instruction becomes a jump to 20; the target loop drives nothing, so rewrite it too
+    await host.write(11, W("jmp 20"))
+    await host.write(20, W("set pins, 1"))
+    await ClockCycles(dut.clk, 10)
+    assert set(await pin_samples()) == {1}
+    # restart to start_pc after rewriting it: it runs `irq 3` once, then jumps back into the loop
+    await host.write(regs.IRQ, 0xFF)
+    assert (await host.read(regs.IRQ))[0] == 0
+    await host.write(10, W("irq 3"))
+    await host.write(regs.sm_reg(1, regs.CTRL), 3)
+    await ClockCycles(dut.clk, 20)
+    assert (await host.read(regs.IRQ))[0] == 1 << 3
+    assert set(await pin_samples()) == {1}
+    # the word of the running loop again
+    await host.write(20, W("set pins, 0"))
+    await ClockCycles(dut.clk, 10)
+    assert set(await pin_samples()) == {0}
