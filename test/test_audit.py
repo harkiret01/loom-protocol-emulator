@@ -382,3 +382,45 @@ async def test_audit_imem_rewrite_while_running_at_the_pins(dut):
     await host.write(20, W("set pins, 0"))
     await ClockCycles(dut.clk, 10)
     assert set(await pin_samples()) == {0}
+
+
+@cocotb.test()
+async def test_audit_reset_values_unconfigured_sm_at_the_pins(dut):
+    """docs/ISA.md "Reset values": after a mid-run rst_n pulse, SM0 is started with GO and no
+    configuration write. Its pin writes drive nothing (all counts 0), `in pins, 32` reads from
+    pin 0 (in_base 0), and the wrap is at 31. Through the pins: uo_out[6:0] and uio_oe stay 0, the
+    host reads the IRQ the program set and the pin word it pushed."""
+    host = await start(dut, 0)
+    W = lambda s: _assemble(s).words[0]                  # noqa: E731
+    await _load(host, """
+    .wrap_target
+        set pins, 1
+        set pins, 0
+    .wrap
+    """, set_base=8, set_count=1)
+    await host.write(regs.GO, 1)
+    await ClockCycles(dut.clk, 20)
+    await FallingEdge(dut.clk)
+    dut.rst_n.value = 0
+    await RisingEdge(dut.clk)
+    await Timer(1, "ns")
+    dut.rst_n.value = 1
+    prog = ["set pins, 31", "set pindirs, 31", "mov pins, ~null", "mov pindirs, ~null",
+            "in pins, 32", "push", "irq 3"] + ["nop"] * 24 + ["irq wait 0"]
+    for a, s in enumerate(prog):
+        await host.write(a, W(s))
+    dut.uio_in.value = 0x5A
+    host._set(3, 1); host._set(4, 0); host._set(5, 1); host._set(6, 1); host._set(7, 0)
+    await ClockCycles(dut.clk, 4)
+    await host.write(regs.GO, 1)
+    seen_out, seen_oe = 0, 0
+    for _ in range(60):
+        await RisingEdge(dut.clk)
+        seen_out |= int(dut.uo_out.value) & 0x7F
+        seen_oe |= int(dut.uio_oe.value)
+    assert seen_out == 0 and seen_oe == 0, (seen_out, seen_oe)
+    assert (await host.read(regs.IRQ))[0] == 1 << 3 | 1   # irq 3, then `irq wait 0` at word 31
+    got = (await host.read(regs.sm_reg(0, regs.RXF)))[0]
+    assert (got >> 16) & 0xFF == 0x5A, hex(got)            # uio pins 16-23 (not driven)
+    assert (got >> 3) & 0x1F == 0b01101, hex(got)          # ui_in[7:3] = 0,1,1,0,1
+    assert (got >> 8) & 0x7F == 0, hex(got)                # uo_out latches 0
