@@ -1,6 +1,6 @@
 {
   "max_cells": 26000,
-  "best_cells": 16872,
+  "best_cells": 16506,
   "regression_tolerance_pct": 1.0,
   "note": "max_cells: hard ceiling until the GDS flow gives the real limit for 8x4 tiles. best_cells: smallest design that passed the full gate; only scripts/record_ppa.py changes it."
 }

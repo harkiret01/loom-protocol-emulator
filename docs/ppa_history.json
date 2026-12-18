@@ -6,5 +6,13 @@
     "flops": 1805,
     "coverage": "84/84",
     "note": ""
+  },
+  {
+    "commit": "7c6260b",
+    "rtl_sha256": "ac151838abd829e9",
+    "cells": 16506,
+    "flops": 1783,
+    "coverage": "84/84",
+    "note": ""
   }
 ]
