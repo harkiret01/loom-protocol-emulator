@@ -108,6 +108,10 @@ Each pad bit is synchronized on its own. When several input pins change at about
 - host FIFO accesses to that SM in the same clock are lost: a write is dropped, and a read returns undefined data. Wait one clock after a restart before using its FIFOs (over SPI this is automatic).
 - After power-on reset, PC and CRC are 0 until the first restart.
 
+**Reset values** (power-on, and any clock with `rst_n` low): CLKDIV 1, PINCTRL 0 (every pin base and count 0), EXECCTRL 0x0007C00 (jmp_pin 0, wrap_target 0, wrap 31, no side-set, start_pc 0), SHIFTCTRL 0x0008203 (both shifts right, thresholds 32, no autopull/autopush, CRC off, no line coding), CRC_POLY, MATCH_MASK, MATCH_VALUE 0; CTRL disabled; pin latches, directions and IRQ flags 0. Instruction memory keeps its contents. A program enabled without writing its configuration runs with these values, so `set pins` and `out pins` drive nothing (count 0).
+
+**Instruction memory writes while running:** a host write to the word an SM is about to issue takes effect from that SM's next issue; an instruction issuing in the clock of the write is the old word.
+
 ## Host port
 
 An SPI target (mode 0, SCK ≤ clk/8) on `ui_in[0]` SCK, `ui_in[1]` CS_N, `ui_in[2]` MOSI and `uo_out[7]` MISO. That leaves `ui_in[7:3]`, `uo_out[6:0]` and all eight `uio` pins for protocols. Frames are described in `docs/info.md`.

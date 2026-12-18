@@ -76,3 +76,4 @@ errors after the final iteration). Status stays accepted until decision-auditor 
 ## Audit
 2026-12-17 research-reviewer REJECT on 60f143c (c8dcf79 message: P6 does not describe timing-driven placement, so D-006 cites no paper).
 2026-12-17 decision-auditor APPROVE on c8dcf79 (decision log D-001..D-009): no finding named for this record. Minors on D-001, D-002, D-003, D-004, D-005, D-008, D-009.
+2026-12-18 decision-auditor REJECT on cc651ec (Outcomes of D-004..D-008 from run 50216780292): status stays accepted; cannot be verified from a shared run (the wirelength change is combined with D-005's buffer rebuild). No other finding on this record. Findings on D-003, D-004, D-005, D-007, D-008.

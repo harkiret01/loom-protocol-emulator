@@ -1,7 +1,7 @@
 ---
 id: D-009
 title: Model hw_reset() for mid-run resets; GDS diagnostics step cannot fail the job
-status: accepted
+status: refuted
 date: 2026-12-08
 commits: [de55b9d]
 sources: []
@@ -39,6 +39,27 @@ Correction 2026-12-17: the `baseline` field was cut off after "was the step's"; 
 "... was the step's exit status, so the step, which has no continue-on-error, failed the job in
 that case". Source: `git show de55b9d^:.github/workflows/gds.yaml` (the step runs with `set +e`
 and `if: always()`, and its last command is that `[ -n "$f" ] && grep ...` line).
+
+2026-12-18 (verification-auditor REJECT on cc651ec, blocker): `falsified_if` ("a mid-run reset test
+fails in tb/compare.py") is met. The auditor's tests, commit a33353e on branch
+`audit/fetch-cc651ec`, cherry-picked to main as 9819f91 (`git diff a33353e 9819f91 --
+tb/test_audit_fetch.py test/test_audit.py` is empty), include
+`tb/test_audit_fetch.py::test_audit_config_reset_values_rtl[mid_run_reset]`: configure SM 0, pulse
+rst_n, enable SM 0 again without rewriting its configuration; `set pins, 1` then drives pin 16 in
+the model and no pin in the RTL. Measured on 9819f91 (an exported copy of HEAD, working tree not
+included) with `python3 -m pytest -p no:cacheprovider -q tb/test_audit_fetch.py -k config_reset`:
+"2 failed", `[mid_run_reset]` "AssertionError: cycle 6: pin_out: model 0x10000 rtl 0x0" (and
+`[power_on]` "cycle 0: pin_out: model 0x10000 rtl 0x0", which is not a mid-run reset). Cause:
+`hw_reset()` puts each SM's configuration to `SMConfig()` defaults (bases 16, counts 1), while
+`src/loom_core.v` resets PINCTRL to 0 and EXECCTRL to 25'h0007C00, so "every register to its
+reset value" did not hold for the configuration registers. The direction de55b9d stated ("a
+mid-run rst_n pulse matches between model and RTL every cycle") predates this measurement, so the
+record becomes `refuted` (README, "Status meanings"); this replaces "stays `accepted`
+permanently" above. The metric test
+`tb/test_rtl.py::test_reset_mid_run_reloads_fetch_rtl` passed all along: it also re-enables the SM
+at reset values, but its program uses only `set x` and `jmp`, so the pin mapping, where model and
+RTL differed, never showed. The defect predates cc651ec. Its fix is
+D-011. Status refuted (2026-12-18).
 
 ## Audit
 2026-12-17 decision-auditor APPROVE on c8dcf79 (decision log D-001..D-009): minors on this record: a truncated sentence; the meaning of `accepted` for back-filled records (D-001, D-002, D-009). Other minors on D-003, D-004, D-005, D-008.

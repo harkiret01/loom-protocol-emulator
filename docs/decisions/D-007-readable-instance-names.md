@@ -53,6 +53,16 @@ Measured:
   (+26); without those 52 cells, +513, +2.153%. Any other logic D-004 adds cannot be counted from
   the log. This stat block is printed before the AUTONAME pass (step 173 follows it), so the count
   does not include anything that pass does.
+  Correction 2026-12-18 (decision-auditor on cc651ec): the +565 cells (23829 -> 24394) come from
+  D-004's RTL, not from D-007, so the cell-count clause of `predicted` measures nothing for D-007.
+  The 24394 is from "172. Printing statistics." (log line 33494; count at line 33507), before
+  "173. Executing AUTONAME pass." (line 33555), so SYNTH_AUTONAME cannot have changed it. Of the
+  design inputs that changed between 62a9664 and a2c7945, the only one upstream of that stat block
+  is `src/loom_core.v` (D-004's `ext_s1`/`ext_s2`); `DESIGN_REPAIR_REMOVE_BUFFERS` (D-005) and
+  `PL_TIMING_DRIVEN` (D-006) act after synthesis
+  (`git diff 62a9664 a2c7945 -- src/config.json`). The "missed" for the cell-count clause in the
+  Prediction line below is therefore not a result for D-007; the readable-names result and the
+  unmet `falsified_if` stand. Status stays accepted (decision-auditor ruling).
 
 Prediction: readable names met; cell count within 0.5% missed (+2.371%, or +2.153% without the
 flop and tiehi rows); no timing effect not checkable in a shared run. `falsified_if` (anonymous
@@ -60,3 +70,4 @@ _NNNNN_ flop names) not met. Status stays accepted until decision-auditor re-mea
 
 ## Audit
 2026-12-17 decision-auditor APPROVE on c8dcf79 (decision log D-001..D-009): no finding named for this record. Minors on D-001, D-002, D-003, D-004, D-005, D-008, D-009.
+2026-12-18 decision-auditor REJECT on cc651ec (Outcomes of D-004..D-008 from run 50216780292): status stays accepted. Finding on this record: the +565 synthesis cells (23829 -> 24394, Yosys step 172, before step 173 AUTONAME) come from D-004's RTL, so the cell-count clause measures nothing for D-007 (dated correction 2026-12-18 in Outcome). Other findings on D-003, D-004, D-005, D-008.

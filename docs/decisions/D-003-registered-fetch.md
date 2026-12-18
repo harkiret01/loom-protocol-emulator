@@ -1,9 +1,9 @@
 ---
 id: D-003
 title: Register the instruction fetch to take the 32:1 imem read off the slow-corner path
-status: refuted
+status: reverted
 date: 2026-12-08
-commits: [62a9664, de55b9d]
+commits: [62a9664, de55b9d, cc651ec]
 sources: [P1, P9]
 metric: timing__setup__ws__corner:nom_slow_1p08V_125C and timing__setup__ws__corner:nom_typ_1p20V_25C
 baseline: run 48169668663 (0e86583) - slow -3.8721862368090236 ns, typ 3.5863917295487755 ns, fast 7.6936308390655075 ns; worst slow path _42102_ -> _42161_, arrival 21.178350 ns
@@ -83,7 +83,17 @@ smaller, while the worst path got worse. Source: the `57-openroad-stapostpnr/sum
 `gh run view <id> -R harkiret01/loom-protocol-emulator --log`), row `nom_slow_1p08V_125C`. This
 does not change the status: `predicted` and `falsified_if` are about WS.
 
+Reverted 2026-12-18: the fetch register was taken out in cc651ec ("Take the registered instruction
+fetch back out (D-008 revert rule)", trailers `Decision: D-008` and `Decision: D-003`), as D-008
+specified once its `falsified_if` was met in run 50216780292 (D-008 Outcome). `git show --stat cc651ec`
+lists `src/loom_core.v` and `src/loom_sm.v`; `git diff 62a9664^ cc651ec -- src/loom_sm.v` is empty
+and `git diff 62a9664^ cc651ec -- src/loom_core.v` shows only D-004's synchronizer, so the RTL of
+62a9664 is gone. The sentence "The fetch register is still in the design" in the status paragraph
+above is superseded by this line. Status set from refuted to reverted on decision-auditor's ruling
+on cc651ec; the refutation recorded above stands. de55b9d's tests stay (cc651ec message).
+
 ## Audit
 Measured; awaiting decision-auditor.
 2026-12-17 decision-auditor REJECT on 60f143c: outcome meets falsified_if; status must be refuted; no record explained keeping the change.
 2026-12-17 decision-auditor APPROVE on c8dcf79 (decision log D-001..D-009): minor on this record: TNS and violation counts. Other minors on D-001, D-002, D-004, D-005, D-008, D-009.
+2026-12-18 decision-auditor REJECT on cc651ec (Outcomes of D-004..D-008 from run 50216780292): finding on this record: D-003 should be reverted (cc651ec takes the fetch register out; status, commits and a dated Outcome line added 2026-12-18). Other findings on D-004, D-005, D-007, D-008.

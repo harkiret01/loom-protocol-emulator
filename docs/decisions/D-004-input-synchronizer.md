@@ -136,6 +136,14 @@ changes the comparison harness and ISA text, not the model):
   whole register, so an SM pin or direction write in the same clock is lost. No change to `src/` or
   `loom/model.py`. The 41febfc message reports that the failing test now passes. 477b899 (test
   only, no trailer) makes `SyncHarness.run` in `tb/test_audit_sync.py` use `start_lines`.
+  Correction 2026-12-18 (decision-auditor on cc651ec): the bullet above quotes ISA wording that
+  c8ee076 replaced ("a host write to PIN_OUT (`0x40`) or PIN_OE (`0x41`) replaces the whole
+  register, so an SM pin or direction write in the same clock is lost"). Since c8ee076
+  (`git show c8ee076 -- docs/ISA.md`) `docs/ISA.md` says: "A host write to PIN_OUT (`0x40`) replaces
+  the whole output latch, so an SM pin write in the same clock is lost; a host write to PIN_OE
+  (`0x41`) does the same to SM direction writes. Each host write leaves the other register's SM
+  writes alone." c8ee076 changed only that line of `docs/ISA.md` and no file under `src/` or
+  `loom/model.py`.
 
 ## Decision
 ISA change (`docs/ISA.md`, "Input synchronization"; register `0x43` note): every input pad passes
@@ -206,6 +214,18 @@ Measured:
   ResizerTimingPostCTS: "[INFO RSZ-0046] Found 1654 endpoints with hold violations.",
   "[INFO RSZ-0032] Inserted 1788 hold buffers."; post-GRT: "[INFO RSZ-0033] No hold violations
   found." The log does not say where the hold buffers sit.
+  Correction 2026-12-18 (decision-auditor on cc651ec): the bullet above is wrong; the log does show
+  hold repair on ext_s1 -> ext_s2. The ResizerTimingPostCTS `repair_timing -hold` table in
+  `/tmp/run_50216780292.log` (lines 35575-35918) names `core.ext_s2[22]_sg13cmos5l_dfrbpq_1_Q/D` as
+  the worst hold endpoint at iteration 0 (WNS -0.152, TNS -67.630),
+  `core.ext_s2[17]_sg13cmos5l_dfrbpq_1_Q/D` at iteration 10 (WNS -0.126, 9 buffers so far), and
+  `core.ext_s2[3]_sg13cmos5l_dfrbpq_1_Q/D` in the `final` row (WNS 0.100, the 0.1 ns hold margin;
+  1788 buffers). The only driver of `ext_s2[k]` in the RTL is `ext_s1[k]` (`src/loom_core.v`), so
+  these are ext_s1 -> ext_s2 paths. Resized 0 and Cloned Gates 0 in all 168 rows of the table
+  (`sed -n '35575,35918p' /tmp/run_50216780292.log | grep -E 'Z +([0-9]+|final) \|'`), so the
+  hold delay added on these paths came from inserted hold buffers. Which buffer sits on which
+  ext_s2 bit, and its delay, is not printed; the resolution-time estimate S in Context
+  (15.523672 ns) is reduced by that delay, by an amount the log does not give.
 
 Prediction: met for every violating slow-corner path (none starts at ui_in or uio_in: 0 such
 Startpoint lines, 32 of 32 violations reg-to-reg). Non-violating input paths are not reported in the
@@ -220,3 +240,4 @@ re-measures it.
 2026-12-18 decision-auditor REJECT on bb8c7f6: minors on this record: `level_reg` unrecorded; wrong commit reference. Major on D-002; other minors on D-010.
 2026-12-18 decision-auditor APPROVE on 3cc0876: minors: D-004 'not yet committed' wording stale (Correction 2026-12-18 in Context); Audit sections incomplete. Other minor on D-002.
 2026-12-18 research-reviewer APPROVE on 3cc0876: minors on this record: stale bullet; the uio own-drive rule has no cited source and the pull-up rise time is not modelled (docs/ISA.md states the rise-time caveat since 41febfc; source note added to Context 2026-12-18).
+2026-12-18 decision-auditor REJECT on cc651ec (Outcomes of D-004..D-008 from run 50216780292): status stays accepted; cannot be verified from a shared run, and only violating paths are reported (the prediction covers every ui_in/uio_in path). Findings on this record: hold repair on ext_s1 -> ext_s2 is readable from the log (ResizerTimingPostCTS rows name ext_s2[22], ext_s2[17], ext_s2[3] /D; Resized and Cloned 0); the 41febfc bullet quotes ISA wording c8ee076 replaced (both: dated corrections 2026-12-18). Other findings on D-003, D-005, D-007, D-008.

@@ -458,8 +458,9 @@ def test_in_crc_read_latency_rtl(gap):
 
 @pytest.mark.parametrize("at", range(10))
 def test_imem_write_at_pc_rtl(at):
-    """Host writes to the instruction the SM is on, or is about to fetch, take effect at once: the
-    registered fetch in loom_core forwards them (instr_r always equals imem[pc])."""
+    """Host writes to the instruction the SM is on, or is about to fetch, take effect at once (the SM
+    reads imem[pc] in the same clock; this pinned the forwarding of the registered fetch while it
+    existed, 62a9664 to cc651ec)."""
     h = Harness()
     p = assemble("""
         set x, 1
@@ -476,8 +477,8 @@ def test_imem_write_at_pc_rtl(at):
 
 @pytest.mark.parametrize("case", ["disabled", "delay", "clkdiv", "running", "write_in_reset"])
 def test_reset_mid_run_reloads_fetch_rtl(case):
-    """A reset in the middle of a run puts the PC at 0, and the fetch register must hold imem[0]
-    (kept through reset) whatever the SM was doing; a host write in a reset clock is ignored."""
+    """A reset in the middle of a run puts the PC at 0 and the SM runs imem[0] (kept through reset)
+    whatever it was doing; a host write in a reset clock is ignored."""
     h = Harness()
     p = assemble("""
         set x, 1

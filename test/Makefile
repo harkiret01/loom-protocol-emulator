@@ -13,7 +13,7 @@ ifneq ($(GATES),yes)
 # RTL simulation:
 SIM_BUILD				= sim_build/rtl
 VERILOG_SOURCES += $(addprefix $(SRC_DIR)/,$(PROJECT_SOURCES))
-COMPILE_ARGS    += -DLOOM_SIM_CHECKS    # instr_r == imem[pc] every clock (RTL only)
+COMPILE_ARGS    += -DLOOM_SIM_CHECKS    # simulation-only invariant checks, if the RTL defines any
 
 else
 

@@ -49,7 +49,7 @@ def listval(v):
 def check_log():
     errors = []
     paper_ids = set(re.findall(r"^\|\s*(P\d+)\s*\|", open(PAPERS).read(), re.M)) if os.path.exists(PAPERS) else set()
-    records = {}
+    records, carried = {}, {}
     for path in sorted(glob.glob(os.path.join(DIR, "D-*.md"))):
         name = os.path.basename(path)
         meta, sections, _ = parse(path)
@@ -95,6 +95,7 @@ def check_log():
                 parse(p)[0] and parse(p)[0].get("supersedes") == rid for p in glob.glob(os.path.join(DIR, "D-*.md"))):
             errors.append(f"{name}: superseded but no record says 'supersedes: {rid}'")
         records[rid] = st
+        carried[rid] = commits
     index = os.path.join(DIR, "INDEX.md")
     listed = {}
     if os.path.exists(index):
@@ -110,6 +111,7 @@ def check_log():
     for rid in listed:
         if rid not in records:
             errors.append(f"INDEX.md: {rid} has no record")
+    check_log.carried = carried
     return errors, records
 
 
@@ -129,6 +131,7 @@ def only_lowers_best_cells(rev):
 
 def check_commit(rev, records):
     errors = []
+    full = subprocess.run(["git", "rev-parse", rev], cwd=ROOT, capture_output=True, text=True).stdout.strip()
     files = subprocess.run(["git", "show", "--name-only", "--format=", rev], cwd=ROOT,
                            capture_output=True, text=True).stdout.split()
     msg = subprocess.run(["git", "log", "-1", "--format=%B", rev], cwd=ROOT, capture_output=True, text=True).stdout
@@ -141,8 +144,9 @@ def check_commit(rev, records):
     for rid in named:
         if rid not in records:
             errors.append(f"{rev}: names {rid}, which has no record")
-        elif records[rid] in ("superseded", "reverted"):
-            errors.append(f"{rev}: names {rid}, which is {records[rid]}")
+        elif records[rid] in ("superseded", "reverted") and not any(
+                full.startswith(c) for c in check_log.carried.get(rid, [])):
+            errors.append(f"{rev}: names {rid}, which is {records[rid]}")   # unless it is the commit that did it
     return errors
 
 

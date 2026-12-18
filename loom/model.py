@@ -64,9 +64,18 @@ class SMConfig:
     start_pc: int = 0               # where a restart puts the PC
 
 
+def reset_config():
+    """The configuration an SM has after power-on or rst_n (docs/ISA.md, "Reset values"): the RTL's
+    reset register values CLKDIV 1, PINCTRL 0, EXECCTRL 0x0007C00, SHIFTCTRL 0x0008203,
+    CRC_POLY/MATCH_MASK/MATCH_VALUE 0. Every pin base and count is 0, wrap 31, thresholds 32.
+    SMConfig()'s own defaults (bases 16, counts 1) are a convenience for building a configuration
+    that the host then writes; they are not what the chip holds before that write."""
+    return SMConfig(out_base=0, out_count=0, set_base=0, set_count=0, in_base=0, sideset_base=0, jmp_pin=0)
+
+
 @dataclass
 class SM:
-    cfg: SMConfig = field(default_factory=SMConfig)
+    cfg: SMConfig = field(default_factory=reset_config)
     enabled: bool = False
     pc: int = 0
     x: int = 0

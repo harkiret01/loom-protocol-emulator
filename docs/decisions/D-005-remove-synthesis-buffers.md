@@ -114,6 +114,13 @@ Measured:
   `core.g_sm[1].u.instr[15]_sg13cmos5l_dfrbpq_1_Q`, data arrival 20.649414 ns, slack -3.431131.
   48 cells, 16 buffers, all named `fanout*` or `wire*` (inserted by repair, none by synthesis);
   summed buffer cell delay 7.043395 ns.
+  Correction 2026-12-18 (decision-auditor on cc651ec): "48 cells" is the number of output-pin rows
+  `scripts/gds_summary.py` counts on the whole report, and 10 of them are clock-tree buffers
+  (`clkbuf_*`: 5 on the launch clock, 5 on the capture clock; `clkbuf_0_clk` appears on both).
+  The data path has 38 cells: the launch flop and 37 cells up to the capture flop's D pin (the
+  capture flop has no output row). Source: the path report at lines 40846-41021 of
+  `/tmp/run_50216780292.log`. The buffer counts above (16 buffers, longest run 6) already exclude
+  clock buffers and are unchanged.
 - Longest cascaded run on it: 6 buffers, fanout6653, fanout6648, fanout6644, fanout6643,
   fanout6641, fanout6640 (all sg13cmos5l_buf_1), 15.050296 -> 17.244005 ns, summed cell delay
   2.184553 ns (0.364183 + 0.411815 + 0.393202 + 0.299783 + 0.307907 + 0.407663; gds_summary prints
@@ -134,3 +141,4 @@ accepted until decision-auditor re-measures it.
 2026-12-17 decision-auditor APPROVE on c8dcf79 (decision log D-001..D-009): minor on this record: the prediction was loosened without saying so. Other minors on D-001, D-002, D-003, D-004, D-008, D-009.
 2026-12-17 research-reviewer REJECT on c8dcf79.
 2026-12-17 research-reviewer APPROVE on bb8c7f6, with minor findings (see 'Clarified 2026-12-17 (research-reviewer on bb8c7f6)' in Context).
+2026-12-18 decision-auditor REJECT on cc651ec (Outcomes of D-004..D-008 from run 50216780292): status stays accepted; cannot be verified from a shared run (the result is shared with D-006's repair and D-004's logic). Finding on this record: "48 cells" counts 10 clock-tree buffers; the data path has 38 cells (dated correction 2026-12-18 in Outcome). Other findings on D-003, D-004, D-007, D-008.

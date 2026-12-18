@@ -100,6 +100,15 @@ directly; the 20 that end at instr_r also count under "How such a path is judged
 Status refuted (2026-12-18). As the Decision states, D-003 is reverted in the following commit; that
 revert is in preparation and not yet committed. D-003 becomes `reverted` once that commit exists.
 
+Correction 2026-12-18 (decision-auditor on cc651ec): "that revert is in preparation and not yet
+committed" is false. The revert is commit cc651ec ("Take the registered instruction fetch back
+out (D-008 revert rule)", trailers `Decision: D-008` and `Decision: D-003`), the same commit that
+added this Outcome. `git show --stat cc651ec` lists `src/loom_core.v` and `src/loom_sm.v`;
+`git diff 62a9664^ cc651ec -- src/loom_sm.v` is empty, and `git diff 62a9664^ cc651ec -- src/loom_core.v`
+shows only the D-004 synchronizer (`ext_s1`/`ext_s2`), no `instr_r`. D-003 is `reverted` as of
+cc651ec.
+
 ## Audit
 2026-12-17 decision-auditor APPROVE on c8dcf79 (decision log D-001..D-009): minor on this record: anonymous instance names. Other minors on D-001, D-002, D-003, D-004, D-005, D-009.
 2026-12-17 research-reviewer APPROVE on bb8c7f6, with minor findings (see 'How such a path is judged (added 2026-12-17, research-reviewer on bb8c7f6)' in Decision).
+2026-12-18 decision-auditor REJECT on cc651ec (Outcomes of D-004..D-008 from run 50216780292): refuted confirmed; finding on this record: the Outcome says the revert is not yet committed, but cc651ec carries it (Correction 2026-12-18 in Outcome). Other findings on D-003, D-004, D-005, D-007.
