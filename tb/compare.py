@@ -62,13 +62,23 @@ class Harness:
         self._bus(0x20 + 0x10 * n + 9, word)
 
     # ---- run
-    def run(self, cycles, host=None, enable=(0,)):
+    def start_lines(self, enable):
+        """The clocks just before the run: the pads now carry the pins the host set up and what the
+        devices drive, so two idle clocks and the enable write feed the core those levels, and the
+        model's synchronizer starts from the same levels."""
         lm = self.lm
-        self._bus(0x44, sum(1 << n for n in enable))
+        lm.settle()
+        pad = lm.level & 0xFFFFFF
+        self._bus(0, we=0, ext=pad)
+        self._bus(0, we=0, ext=pad)
+        self._bus(0x44, sum(1 << n for n in enable), ext=pad)
         for n in enable:
             lm.sms[n].enabled = True
         self.setup_lines = len(self.lines)
-        lm.settle(ext=0xFFFFFF)   # the setup clocks drive no pins from outside
+
+    def run(self, cycles, host=None, enable=(0,)):
+        lm = self.lm
+        self.start_lines(enable)
         self.model_states = []
         for j in range(cycles):
             # the pad levels: what the devices drive (pull-up otherwise) and, on uio pins the chip

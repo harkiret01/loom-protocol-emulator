@@ -459,15 +459,12 @@ class RestartHarness(Harness):
     def run_with_ctrl(self, cycles, ctrl_at, n, value, start_pc, host=None, enable=(0,)):
         from loom.model import crc_start
         lm = self.lm
-        self._bus(0x44, sum(1 << k for k in enable))
-        for k in enable:
-            lm.sms[k].enabled = True
-        self.setup_lines = len(self.lines)
-        lm.settle(ext=0xFFFFFF)   # the setup clocks drive no pins from outside
+        self.start_lines(enable)
         self.model_states = []
         pending = False
         for j in range(cycles):
             sm = lm.sms[n]
+            pad = lm.level & 0xFFFFFF                  # the pads during this clock
             if pending:
                 was = sm.enabled
                 sm.enabled = False             # restart edge: this SM does not step
@@ -481,21 +478,21 @@ class RestartHarness(Harness):
                 sm.txf.clear()
                 sm.rxf.clear()
                 pending = False
-                line = [0xFFFFFF, 0, 0, 0, 0]
+                line = [pad, 0, 0, 0, 0]
             else:
                 op = host(j, lm) if host else None
                 lm.step()
-                line = [0xFFFFFF, 0, 0, 0, 0]
+                line = [pad, 0, 0, 0, 0]
                 if j == ctrl_at:
                     sm.enabled = bool(value & 1)
                     pending = bool(value & 2)
-                    line = [0xFFFFFF, 1, 0, 0x20 + 0x10 * n, value]
+                    line = [pad, 1, 0, 0x20 + 0x10 * n, value]
                 elif op and op[0] == "put":
                     assert lm.put(op[1], op[2])
-                    line = [0xFFFFFF, 1, 0, 0x20 + 0x10 * op[1] + 9, op[2]]
+                    line = [pad, 1, 0, 0x20 + 0x10 * op[1] + 9, op[2]]
                 elif op and op[0] == "get":
                     self.reads.append(lm.get(op[1]))
-                    line = [0xFFFFFF, 0, 1, 0x20 + 0x10 * op[1] + 10, 0]
+                    line = [pad, 0, 1, 0x20 + 0x10 * op[1] + 10, 0]
             self.lines.append(tuple(line))
             self.model_states.append(self.snapshot())
 
