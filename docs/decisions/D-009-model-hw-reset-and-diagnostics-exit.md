@@ -41,3 +41,4 @@ that case". Source: `git show de55b9d^:.github/workflows/gds.yaml` (the step run
 and `if: always()`, and its last command is that `[ -n "$f" ] && grep ...` line).
 
 ## Audit
+2026-12-17 decision-auditor APPROVE on c8dcf79 (decision log D-001..D-009): minors on this record: a truncated sentence; the meaning of `accepted` for back-filled records (D-001, D-002, D-009). Other minors on D-003, D-004, D-005, D-008.

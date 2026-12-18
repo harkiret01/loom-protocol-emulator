@@ -98,7 +98,7 @@ Each pad bit is synchronized on its own. When several input pins change at about
 - For IRQ flags, a set wins over a clear.
 - Every SM sees IRQ flags, and the pins the chip drives, as they were at the start of the cycle; levels driven from outside arrive through the input synchronizer (two clocks late, see Pins).
 - A host write to a full TX FIFO is refused, even if the SM reads from that FIFO in the same cycle.
-- A host write to PIN_OUT (`0x40`) or PIN_OE (`0x41`) replaces the whole register, so any SM pin or direction write in the same clock is lost.
+- A host write to PIN_OUT (`0x40`) replaces the whole output latch, so an SM pin write in the same clock is lost; a host write to PIN_OE (`0x41`) does the same to SM direction writes. Each host write leaves the other register's SM writes alone.
 
 **Pin bases** (out, set, in, side-set) may be 0–31; pin numbers wrap modulo 24. A `jmp_pin` of 24 or more reads as 0.
 

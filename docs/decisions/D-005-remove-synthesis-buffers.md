@@ -1,9 +1,9 @@
 ---
 id: D-005
 title: Remove synthesis buffers before design repair (DESIGN_REPAIR_REMOVE_BUFFERS)
-status: proposed
+status: accepted
 date: 2026-12-17
-commits: []
+commits: [60f143c]
 sources: [P3, P4]
 metric: longest run of cascaded sg13cmos5l_buf_* cells and their summed cell delay on the slow-corner worst paths printed from nom_slow_1p08V_125C checks.rpt / max.rpt; timing__setup__ws__corner:nom_slow_1p08V_125C
 baseline: run 48198015937 (62a9664) - path _42887_ -> _42895_ (slack -6.481599, arrival 23.562822 ns) has 22 cascaded buffers from _42887_/Q, 8.683 ns cell delay in that chain, 35 buffers and 13.564 ns of buffer delay on the whole path; the worst path uio_in[2] -> _42911_ has a longest run of 8 buffers
@@ -88,3 +88,7 @@ area and wirelength cannot be separated in that run.
 ## Outcome
 
 ## Audit
+2026-12-17 research-reviewer REJECT on 60f143c.
+2026-12-17 decision-auditor APPROVE on c8dcf79 (decision log D-001..D-009): minor on this record: the prediction was loosened without saying so. Other minors on D-001, D-002, D-003, D-004, D-008, D-009.
+2026-12-17 research-reviewer REJECT on c8dcf79.
+2026-12-17 research-reviewer APPROVE on bb8c7f6, with minor findings (see 'Clarified 2026-12-17 (research-reviewer on bb8c7f6)' in Context).

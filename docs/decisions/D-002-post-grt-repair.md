@@ -86,6 +86,20 @@ to find each step, then `grep -E ' final \||RSZ-00'` within each step's lines. S
 `accepted` (back-filled). The title is left as written (`docs/decisions/README.md` gives no rule for
 changing a title); this correction states what it gets wrong.
 
+Correction 2026-12-18 (decision-auditor on 3cc0876, re-checked in /tmp/run_48169668663.log and
+/tmp/run_48134468843.log): the correction above omits that RepairDesignPostGPL in run 48169668663
+also fixed the fanout violations the baseline step fixed. Its RSZ lines are RSZ-0035 "Found 1665
+fanout violations.", RSZ-0037 "Found 763 long wires." and RSZ-0038 "Inserted 3172 buffers in 2219
+nets."; the same step in baseline run 48134468843 (`-max_wire_length 0.0`) logged RSZ-0035 "Found
+1665 fanout violations." and RSZ-0038 "Inserted 1666 buffers in 1665 nets.". So the part of that
+step that differs with the 400 um limit is 3172 - 1666 = 1506 buffers in 2219 - 1665 = 554 nets
+(differences of the logged totals; the log does not say which buffers were inserted for which
+reason). Command: `grep -nE 'RSZ-003[5-8]|max_wire_length' /tmp/run_48169668663.log /tmp/run_48134468843.log`
+(each file's RepairDesignPostGPL lines). Status stays `accepted` (back-filled).
+
 ## Audit
 Measured; awaiting decision-auditor.
 2026-12-17 decision-auditor REJECT on 60f143c: falsified_if and numeric thresholds were written after the measurements existed (back-filled); the record must say so.
+2026-12-17 decision-auditor APPROVE on c8dcf79 (decision log D-001..D-009): minor on this record: the meaning of `accepted` for back-filled records (D-001, D-002, D-009). Other minors on D-003, D-004, D-005, D-008, D-009.
+2026-12-18 decision-auditor REJECT on bb8c7f6: major on this record: the D-002 mechanism (see Correction 2026-12-17 in Outcome). Minors on D-004 and D-010.
+2026-12-18 decision-auditor APPROVE on 3cc0876: minor on this record: the D-002 correction omits that the PostGPL step also fixed 1665 fanout violations, so the part that differs with the 400 um limit is 1506 buffers in 554 nets (Correction 2026-12-18 in Outcome). Other minors: D-004 'not yet committed' wording stale; Audit sections incomplete.

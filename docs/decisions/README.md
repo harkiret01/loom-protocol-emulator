@@ -14,7 +14,8 @@ A commit needs a `Decision: D-NNN` trailer (one line per decision) when it touch
 `src/` (RTL or `src/config.json`), `loom/model.py`, `docs/ISA.md`, `info.yaml`,
 `.github/workflows/gds.yaml`, `docs/ppa_budget.json`.
 
-Test-only, doc-only and tooling commits do not.
+Test-only, doc-only and tooling commits do not, nor does the `scripts/record_ppa.py` commit when
+its only change to `docs/ppa_budget.json` is a lower `best_cells`.
 
 ## File format
 

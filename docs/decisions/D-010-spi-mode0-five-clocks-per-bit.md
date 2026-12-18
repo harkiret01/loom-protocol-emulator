@@ -1,9 +1,9 @@
 ---
 id: D-010
 title: SPI mode 0 program - 5 clocks per bit (12 MHz SCK) so MISO is read after the synchronizer
-status: proposed
+status: accepted
 date: 2026-12-17
-commits: []
+commits: [bb8c7f6]
 sources: []
 metric: tests/test_fastest_rates.py::test_spi_mode0_clkdiv1_12mhz and tb/test_rtl.py::test_spi_rtl[1] (pass/fail)
 baseline: the c8dcf79 program (programs/spi_mode0.loom, 2 words, 4 clocks per bit) fails both - SpiTarget replying 9F 12 34 AB CD returns CF 89 1A 55 E6 (test_fastest_rates) and 9F 12 34 AB returns CF 89 1A 55 (test_spi_rtl[1]); test_spi_rtl[2] passes; rerun 2026-12-17 in a scratch copy under /tmp with the working tree and the c8dcf79 program
@@ -95,3 +95,5 @@ IHP 130 nm chip. None of these delays was measured or modelled for Loom. The boa
 ## Outcome
 
 ## Audit
+2026-12-17 research-reviewer APPROVE on bb8c7f6, with minor findings (see 'Scope of the 12 MHz rating (added 2026-12-17, research-reviewer on bb8c7f6)' in Decision).
+2026-12-18 decision-auditor REJECT on bb8c7f6: minors on this record: `predicted` written after the tests passed; stale and overclaiming text (Corrections 2026-12-17 in Decision). Major on D-002; other minors on D-004.

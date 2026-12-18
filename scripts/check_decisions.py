@@ -113,6 +113,20 @@ def check_log():
     return errors, records
 
 
+def only_lowers_best_cells(rev):
+    """True when REV changes nothing in docs/ppa_budget.json but lowers best_cells."""
+    import json
+
+    def load(r):
+        out = subprocess.run(["git", "show", f"{r}:docs/ppa_budget.json"], cwd=ROOT, capture_output=True, text=True)
+        return json.loads(out.stdout) if out.returncode == 0 else None
+    old, new = load(rev + "^"), load(rev)
+    if old is None or new is None or set(old) != set(new):
+        return False
+    changed = [k for k in new if new[k] != old[k]]
+    return changed == ["best_cells"] and new["best_cells"] < old["best_cells"]
+
+
 def check_commit(rev, records):
     errors = []
     files = subprocess.run(["git", "show", "--name-only", "--format=", rev], cwd=ROOT,
@@ -120,6 +134,8 @@ def check_commit(rev, records):
     msg = subprocess.run(["git", "log", "-1", "--format=%B", rev], cwd=ROOT, capture_output=True, text=True).stdout
     named = re.findall(r"^Decision:\s*(D-\d{3})\s*$", msg, re.M)
     guarded = [f for f in files if f.startswith(GUARDED)]
+    if guarded == ["docs/ppa_budget.json"] and only_lowers_best_cells(rev):
+        guarded = []            # scripts/record_ppa.py tightening the budget after an approved change
     if guarded and not named:
         errors.append(f"{rev}: touches {', '.join(guarded[:4])} but has no 'Decision: D-NNN' trailer")
     for rid in named:

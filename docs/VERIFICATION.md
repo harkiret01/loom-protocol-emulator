@@ -129,6 +129,8 @@ synchronization); the model and the RTL simulation move all bits together.
 
 A `uio` pad carries the chip's own drive as well as the devices', so the RTL comparison feeds the
 core the resolved pad level and the model's synchronizer samples the same thing: for two clocks
-after a program releases a pin it still reads the level it was driving. The cocotb chip tests
-(`test/`) set `uio_in` to the devices' levels only; none of them reads a uio pin within two clocks of
-releasing it.
+after a program releases a pin it still reads the level it was driving. Most cocotb chip tests
+(`test/`) hold `uio_in` at the devices' levels; `test_audit_uio_pad_carries_own_drive` and
+`test_audit_run_start_own_drive_at_the_pins` drive it through a pad model (`uio_in` follows
+`uio_out` where `uio_oe` is set) and read a released pin within two clocks. The comparison harness
+starts every run from the pad levels the host set up (`Harness.start_lines`).

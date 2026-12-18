@@ -1,9 +1,9 @@
 ---
 id: D-007
 title: Readable instance names (SYNTH_AUTONAME) and start/end points in the GDS diagnostics step
-status: proposed
+status: accepted
 date: 2026-12-17
-commits: []
+commits: [60f143c]
 sources: []
 metric: Yosys.Synthesis num_cells (last stat block in the GDS log); flop names in the slow-corner timing report
 baseline: run 48198015937 (62a9664) - Yosys.Synthesis num_cells 23829; printed slow-corner paths name flops only as _42911_, _42887_, _42895_, _42902_
@@ -31,3 +31,4 @@ downloaded from here.
 ## Outcome
 
 ## Audit
+2026-12-17 decision-auditor APPROVE on c8dcf79 (decision log D-001..D-009): no finding named for this record. Minors on D-001, D-002, D-003, D-004, D-005, D-008, D-009.

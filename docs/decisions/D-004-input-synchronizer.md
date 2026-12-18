@@ -1,9 +1,9 @@
 ---
 id: D-004
 title: Two-flop synchronizer on every input pad (outside levels seen two clocks late)
-status: proposed
+status: accepted
 date: 2026-12-17
-commits: []
+commits: [60f143c, c8dcf79, bb8c7f6, 3cc0876, 41febfc]
 sources: [P7, P9, P1]
 metric: slow-corner worst-path startpoint (nom_slow_1p08V_125C max.rpt / checks.rpt) and timing__setup__ws__corner:nom_slow_1p08V_125C
 baseline: run 48198015937 (62a9664) - worst slow-corner path starts at input port uio_in[2], ends at _42911_, arrival 23.763229 ns, WS -6.554932782100185 ns; a path from uio_in[3] to _42902_ is also in max.rpt
@@ -81,16 +81,17 @@ among others). c8dcf79 touched no file under `src/`; in `loom/model.py` it chang
 `_seen` line (`level` -> `pin_out`) and its docstring (`git show --stat c8dcf79`,
 `git show c8dcf79 -- loom/model.py`).
 
-Later model changes under this decision (added 2026-12-17):
+Later model changes under this decision (added 2026-12-17; the 41febfc bullet, added 2026-12-18,
+changes the comparison harness and ISA text, not the model):
 - bb8c7f6 added `Loom.level_reg()` in `loom/model.py`, the model of register `0x43` (the pins as
   the SMs saw them in the clock just simulated); `tb/compare.py` gained a `("level",)` host op
   that reads `0x43` on the RTL and compares it with `level_reg()`
   (`git show bb8c7f6 -- loom/model.py tb/compare.py`). Test:
   `tb/test_input_sync.py::test_level_register_shows_outside_levels_two_clocks_late_rtl`.
-- Working tree on top of bb8c7f6 (not yet committed; its commit carries `Decision: D-004`):
+- 3cc0876 (`Decision: D-004`):
   loom-reviewer on bb8c7f6 found (major) that model and silicon disagreed for a `uio` pin read
   within 2 clocks of its release, because a `uio` pad carries the chip's own drive and the real
-  synchronizer samples that pad. Changes (`git diff` of the working tree):
+  synchronizer samples that pad. Changes (`git show 3cc0876 -- loom/model.py tb/compare.py src/loom_core.v docs/ISA.md`):
   `Loom._ext` returns `self.level` (the resolved pad level: a device pulling low wins, else the
   pull-up, else the chip's drive) instead of only the outside devices' drive; `tb/compare.py`
   feeds the core `lm.level` as the pad level; `docs/ISA.md` "Input synchronization" adds "A `uio`
@@ -101,6 +102,40 @@ Later model changes under this decision (added 2026-12-17):
   `tb/test_input_sync.py::test_released_uio_pin_reads_own_drive_for_two_clocks_rtl`. Both passed
   on the working tree (`python3 -m pytest -p no:cacheprovider -q <the two tests>`: "2 passed",
   2026-12-17).
+  Correction 2026-12-18 (decision-auditor and research-reviewer on 3cc0876): this bullet began
+  "Working tree on top of bb8c7f6 (not yet committed; its commit carries `Decision: D-004`)" and
+  cited "`git diff` of the working tree". That was stale: the changes are in 3cc0876
+  (`git show --stat 3cc0876`: `loom/model.py`, `tb/compare.py`, `src/loom_core.v`, `docs/ISA.md`,
+  `tests/test_audit_spec.py`, `tb/test_input_sync.py` among others); the test run above was on the
+  working tree before that commit.
+  Source of "a `uio` pad carries the chip's own drive" (added 2026-12-18): the pad behaviour.
+  `uio_in` is the output of the pad's input buffer, which senses the level on the wire whoever
+  drives it, the chip included. No Tiny Tapeout document was found that states this for the IHP
+  chip. The GPIO page (GitHub repository TinyTapeout/tinytapeout_www,
+  `content/specs/gpio/_index.md`, fetched 2026-12-18 from raw.githubusercontent.com, branch main)
+  lists `uio[7:0]` as "Bidir", describes the chip that uses the `sky130_ef_io_gpiov2_pad` pads, and
+  does not say what `uio_in` reads while the chip drives the pin. research-reviewer on 3cc0876
+  noted that the rule has no cited source and that the pull-up rise time is not modelled.
+- 41febfc (`Decision: D-004`), answering the verification-auditor blocker on 3cc0876 (REJECT;
+  as given in the 41febfc message): every setup clock fed the core ext = 0xFFFFFF and the model's
+  synchronizer started from the same all-ones, so a pin the host drove low before the run and the
+  program released in its first instruction read 1, 0, 1 in the model and the comparison instead
+  of 0, 0, 1 (its own drive for two clocks, then the pull-up); the failing test was
+  `tb/test_audit_sync.py::test_audit_run_start_released_pin_reads_own_drive_rtl` (added in
+  98196cd). Changes (`git show 41febfc`): in `tb/compare.py`, `Harness.start_lines()` ends the
+  setup with two idle clocks and the enable write carrying the pad levels (`lm.level`: pins the
+  host set, devices attached) and starts the model's synchronizer from them (`lm.settle()` replaces
+  `lm.settle(ext=0xFFFFFF)`); `Harness.run` calls it. In `tb/test_audit_corners.py`,
+  `RestartHarness.run_with_ctrl` calls `start_lines` and feeds the pad levels every clock of its
+  run instead of 0xFFFFFF. `docs/ISA.md` "Input synchronization" states the released-pin rule
+  precisely (an undriven pin reads the pad as it was two clocks earlier; driven for fewer than two
+  clocks, the older pad level shows through; a device pulling the pad low against the chip's 1
+  reads 0; the model treats the pad as settling within the clock, while on a board a released line
+  rises through its pull-up and the bus capacitance, which can take several clocks at 60 MHz), and
+  the same-cycle rules add that a host write to PIN_OUT (`0x40`) or PIN_OE (`0x41`) replaces the
+  whole register, so an SM pin or direction write in the same clock is lost. No change to `src/` or
+  `loom/model.py`. The 41febfc message reports that the failing test now passes. 477b899 (test
+  only, no trailer) makes `SyncHarness.run` in `tb/test_audit_sync.py` use `start_lines`.
 
 ## Decision
 ISA change (`docs/ISA.md`, "Input synchronization"; register `0x43` note): every input pad passes
@@ -141,3 +176,10 @@ or wire between them subtracts from the resolution time).
 ## Outcome
 
 ## Audit
+2026-12-17 research-reviewer REJECT on 60f143c.
+2026-12-17 decision-auditor APPROVE on c8dcf79 (decision log D-001..D-009): minors on this record: rst_n versus `predicted`; a stale sentence; the model `_seen` change unrecorded. Other minors on D-001, D-002, D-003, D-005, D-008, D-009.
+2026-12-17 research-reviewer REJECT on c8dcf79.
+2026-12-17 research-reviewer APPROVE on bb8c7f6, with minor findings.
+2026-12-18 decision-auditor REJECT on bb8c7f6: minors on this record: `level_reg` unrecorded; wrong commit reference. Major on D-002; other minors on D-010.
+2026-12-18 decision-auditor APPROVE on 3cc0876: minors: D-004 'not yet committed' wording stale (Correction 2026-12-18 in Context); Audit sections incomplete. Other minor on D-002.
+2026-12-18 research-reviewer APPROVE on 3cc0876: minors on this record: stale bullet; the uio own-drive rule has no cited source and the pull-up rise time is not modelled (docs/ISA.md states the rise-time caveat since 41febfc; source note added to Context 2026-12-18).

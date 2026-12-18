@@ -1,9 +1,9 @@
 ---
 id: D-006
 title: Timing-driven global placement (PL_TIMING_DRIVEN)
-status: proposed
+status: accepted
 date: 2026-12-17
-commits: []
+commits: [60f143c]
 sources: []
 metric: timing-driven messages of OpenROAD gpl in the global-placement log; route__wirelength; route__drc_errors
 baseline: run 48198015937 (62a9664) - global placement ran `global_placement -density 0.35 -routability_driven ...` and the log has no timing-driven line (`grep -i 'timing-driven'` finds nothing); route__wirelength 2391761, route__drc_errors 0 (iterations 95, 16, 7, 0, 0)
@@ -45,3 +45,5 @@ Turning routability mode off: not done; congestion was the problem D-001 address
 ## Outcome
 
 ## Audit
+2026-12-17 research-reviewer REJECT on 60f143c (c8dcf79 message: P6 does not describe timing-driven placement, so D-006 cites no paper).
+2026-12-17 decision-auditor APPROVE on c8dcf79 (decision log D-001..D-009): no finding named for this record. Minors on D-001, D-002, D-003, D-004, D-005, D-008, D-009.

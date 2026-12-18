@@ -1,9 +1,9 @@
 ---
 id: D-008
 title: Keep the registered fetch until the next run
-status: proposed
+status: accepted
 date: 2026-12-17
-commits: []
+commits: [c8dcf79]
 sources: []
 metric: start and end points of the top-20 slow-corner violating paths (nom_slow_1p08V_125C max.rpt / checks.rpt) of the next GDS run, read for core.instr_r and the imem fetch mux (names readable with D-007)
 baseline: run 48198015937 (62a9664) - slow-corner WS -6.554932782100185 ns; printed paths name flops only as _42911_, _42887_, _42895_, _42902_, so whether they touch instr_r or the fetch mux cannot be read
@@ -52,3 +52,5 @@ run and the regression's cause is not established.
 ## Outcome
 
 ## Audit
+2026-12-17 decision-auditor APPROVE on c8dcf79 (decision log D-001..D-009): minor on this record: anonymous instance names. Other minors on D-001, D-002, D-003, D-004, D-005, D-009.
+2026-12-17 research-reviewer APPROVE on bb8c7f6, with minor findings (see 'How such a path is judged (added 2026-12-17, research-reviewer on bb8c7f6)' in Decision).

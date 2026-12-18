@@ -86,3 +86,4 @@ does not change the status: `predicted` and `falsified_if` are about WS.
 ## Audit
 Measured; awaiting decision-auditor.
 2026-12-17 decision-auditor REJECT on 60f143c: outcome meets falsified_if; status must be refuted; no record explained keeping the change.
+2026-12-17 decision-auditor APPROVE on c8dcf79 (decision log D-001..D-009): minor on this record: TNS and violation counts. Other minors on D-001, D-002, D-004, D-005, D-008, D-009.
